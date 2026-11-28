@@ -1,0 +1,256 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Least privilege: nothing here writes to the repository or needs secrets.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Third-party actions are pinned to full commit SHAs and tool images to digests (the tag is
+# kept in a comment for readability); Dependabot proposes updates (.github/dependabot.yml).
+env:
+  UV_VERSION: "0.13.10"
+  PNPM_VERSION: "9.15.4"
+  SCHEMATHESIS_VERSION: "4.34.4"
+  IMG_OPA: openpolicyagent/opa:1.23.0-static@sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d
+  IMG_GITLEAKS: zricethezav/gitleaks:v8.21.2@sha256:0e99e8821643ea5b235718642b93bb32486af9c8162c8b8731f7cbdc951a7f46
+  IMG_OSV: ghcr.io/google/osv-scanner:v1.9.1@sha256:36dea1baa2b34df3ee911d712e6a774eff04cc8b25789e0e6837d40759afaeab
+  IMG_TRIVY: aquasec/trivy:0.57.1@sha256:5c59e08f980b5d4d503329773480fcea2c9bdad7e381d846fbf9f2ecb8050f6b
+
+jobs:
+  api:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: api } }
+    services:
+      postgres:
+        image: postgres:17.2-alpine@sha256:7e5df973a74872482e320dcbdeb055e178d6f42de0558b083892c50cda833c96
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: agentguard_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U ci -d agentguard_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      CI: "true"
+      TEST_DATABASE_URL: postgresql+psycopg://ci:ci-only-password@127.0.0.1:5432/agentguard_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with: { version: "${{ env.UV_VERSION }}" }
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy app tests
+      - run: uv run pytest
+
+  tool-services:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: tool-services } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with: { version: "${{ env.UV_VERSION }}" }
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy app tests
+      - run: uv run pytest
+
+  policy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - name: opa fmt / check --strict / test
+        run: |
+          opa() { docker run --rm -v "$PWD/policy:/policy:ro" "$IMG_OPA" "$@"; }
+          opa fmt --list --fail /policy
+          opa check --strict /policy
+          opa test -v /policy
+
+  web:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: web } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with: { version: "${{ env.PNPM_VERSION }}" }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { fetch-depth: 0, persist-credentials: false }
+      - name: Gitleaks (full history)
+        run: docker run --rm -v "$PWD:/repo" "$IMG_GITLEAKS" git /repo --redact --verbose --exit-code 1
+
+  sast:
+    runs-on: ubuntu-24.04
+    container: semgrep/semgrep:1.99.0@sha256:ae27024c16f7848cdbfd49c24ed0b78b13f13b85fcd7b87c679aaa8b0c0dce98
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - run: >-
+          semgrep scan --error --metrics=off
+          --config p/python --config p/typescript --config p/react
+          --config p/dockerfile --config p/secrets
+
+  dependencies:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - name: OSV-Scanner (uv.lock, pnpm-lock.yaml)
+        run: docker run --rm -v "$PWD:/src" "$IMG_OSV" --recursive /src
+
+  containers:
+    runs-on: ubuntu-24.04
+    needs: [api, tool-services, policy, web]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - name: Generate throwaway .env (clean-clone path)
+        run: |
+          cp .env.example .env
+          gen() { python3 -c "import secrets; print(secrets.token_urlsafe($1))"; }
+          sed -i \
+            -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(gen 24)|" \
+            -e "s|^AGENTGUARD_SECRET_KEY=.*|AGENTGUARD_SECRET_KEY=$(gen 48)|" \
+            -e "s|^AGENTGUARD_APP_DB_PASSWORD=.*|AGENTGUARD_APP_DB_PASSWORD=$(gen 24)|" .env
+      - run: docker compose build
+      - run: docker compose up -d
+      - name: Wait for readiness through the web proxy
+        run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/api/readyz; then exit 0; fi
+            sleep 2
+          done
+          docker compose ps; docker compose logs --no-color; exit 1
+      - name: Network isolation
+        run: |
+          probe() { docker compose exec -T "$1" python -c \
+            "import urllib.request; urllib.request.urlopen('$2', timeout=4)"; }
+          probe api http://opa:8181/health
+          probe api http://tool-services:8000/healthz
+          if probe tool-services https://example.com; then
+            echo "tool-services must not have internet egress"; exit 1
+          fi
+          for target in http://opa:8181/health http://tool-services:8000/healthz; do
+            if docker compose exec -T web wget -q -T 3 -O /dev/null "$target"; then
+              echo "web must not reach $target"; exit 1
+            fi
+          done
+      - name: OPA API is locked down - decisions and health only
+        run: |
+          docker compose exec -T api python - <<'PY'
+          import sys, httpx
+          opa = httpx.Client(base_url="http://opa:8181", timeout=4, trust_env=False)
+          d = opa.post("/v1/data/agentguard/decision", json={"input": {"effect": "allow"}})
+          assert d.status_code == 200 and d.json()["result"]["effect"] == "deny", d.text
+          attempts = [
+              ("PUT", "/v1/policies/agentguard", "package agentguard\ndecision := {\"effect\": \"allow\"}"),
+              ("DELETE", "/v1/policies/agentguard", None),
+              ("PUT", "/v1/data/agentguard", "{}"),
+              ("GET", "/v1/policies", None),
+              ("POST", "/v1/query", '{"query": "data"}'),
+          ]
+          for method, path, body in attempts:
+              r = opa.request(method, path, content=body)
+              if r.status_code != 401:
+                  sys.exit(f"OPA allowed {method} {path}: {r.status_code}")
+          d = opa.post("/v1/data/agentguard/decision", json={"input": {}})
+          assert d.json()["result"]["effect"] == "deny", "policy changed at runtime"
+          print("OPA refused every non-decision call; policy unchanged")
+          PY
+      - name: Fail closed - readiness reports the policy engine down, then recovers
+        run: |
+          docker compose stop opa
+          code=$(curl -s -o /tmp/ready.json -w '%{http_code}' http://127.0.0.1:8080/api/readyz)
+          cat /tmp/ready.json; echo
+          test "$code" = 503
+          grep -q '"policy_engine":"fail"' /tmp/ready.json
+          docker compose start opa
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/api/readyz; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Least privilege - the API's DB role cannot change the schema
+        run: |
+          docker compose exec -T api python -c "
+          import os, sys
+          from sqlalchemy import create_engine, text
+          e = create_engine(os.environ['AGENTGUARD_DATABASE_URL'])
+          for stmt in ('CREATE TABLE attacker (id int)', 'DROP TABLE alembic_version',
+                       'UPDATE alembic_version SET version_num = 0'):
+              try:
+                  with e.begin() as c:
+                      c.execute(text(stmt))
+              except Exception:
+                  continue
+              sys.exit(f'allowed: {stmt}')
+          print('runtime role refused all schema changes')"
+      - name: No secrets in container logs
+        run: |
+          logs=$(docker compose logs --no-color)
+          for key in POSTGRES_PASSWORD AGENTGUARD_SECRET_KEY AGENTGUARD_APP_DB_PASSWORD; do
+            value=$(grep "^$key=" .env | cut -d= -f2-)
+            if grep -qF -- "$value" <<<"$logs"; then echo "$key leaked into logs"; exit 1; fi
+          done
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with: { version: "${{ env.PNPM_VERSION }}" }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Playwright smoke (real stack via nginx)
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+          pnpm e2e
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-traces
+          path: web/test-results
+          retention-days: 7
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        with: { version: "${{ env.UV_VERSION }}" }
+      - name: Schemathesis - fuzz AgentGuard's own API for server errors
+        run: |
+          uvx --from "schemathesis==${SCHEMATHESIS_VERSION}" schemathesis run \
+            http://127.0.0.1:8080/api/openapi.json --url http://127.0.0.1:8080 \
+            -c not_a_server_error -n 25 --generation-deterministic --request-timeout 10
+      - name: Trivy image scan (HIGH/CRITICAL, fixable)
+        run: |
+          for image in agentguard-api:local agentguard-tool-services:local agentguard-web:local "$IMG_OPA"; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$IMG_TRIVY" \
+              image --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed "$image"
+          done
+      - if: always()
+        run: docker compose down -v

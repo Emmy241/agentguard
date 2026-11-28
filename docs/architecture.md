@@ -1,0 +1,46 @@
+# Architecture
+
+AgentGuard is a modular monolith (`api`) with three supporting services. The full design and milestone plan are in [PLAN.md](../PLAN.md). This page describes what exists now and the boundaries that later milestones must keep.
+
+## Containers and networks
+
+| Service | Networks | Purpose | Notes |
+|---|---|---|---|
+| `web` | app | nginx serving the React build, proxying `/api/*` (`/gateway/*` from M2) | Only published port, bound to `127.0.0.1` |
+| `api` | app, pdp, tools | FastAPI: the management API for humans, the gateway API for agents (from M2) | Connects to the DB as the least-privilege role |
+| `migrate` | app | One-shot: `alembic upgrade head`, then `provision-app-role` | The only service that uses the owner credentials |
+| `db` | app | PostgreSQL 17 | Not published |
+| `opa` | pdp (internal) | Stateless policy decision point | API restricted to decisions and health by `system_authz.rego` |
+| `tool-services` | tools (internal) | Mock tools with synthetic data (from M3) | Receives no variables from `.env` |
+
+`pdp` and `tools` are `internal: true`, so they have no route to the internet. `web` can't reach `opa` or `tool-services`, and CI checks this on every run.
+
+## Hardening applied to every container
+
+The filesystem is read-only, with a tmpfs `/tmp`. Containers run with `no-new-privileges` and drop all capabilities. Our own images run as a non-root user (uid 10001, or 101 for nginx) and apply OS security updates at build time. Third-party images are pinned by digest.
+
+## Request handling (management API)
+
+`RequestContextMiddleware` handles every request:
+
+1. It assigns or accepts a log-safe request ID.
+2. It adds security headers (strict CSP, `nosniff`, `DENY` framing, `no-store`).
+3. It logs a structured line (path only, never the query string).
+4. It turns any unhandled exception into a generic 500 that keeps the headers and request ID.
+
+Validation errors echo field locations and never the submitted input. Logs pass through the central redactor.
+
+## Readiness
+
+`/api/healthz` is liveness only. `/api/readyz` checks both PostgreSQL and OPA (`GET /health`), each with a short timeout, and returns 503 naming the failed dependency but no error details. A missing PDP makes the service not ready, because from M4 every gateway call would be denied.
+
+## Policy engine boundary (ADR-001)
+
+* **Rego location:** the Rego code is in `policy/`, mounted read-only.
+* **No stored data:** OPA holds no data; each decision's input is built by the gateway from server-side records.
+* **API lockdown:** OPA runs with `--authorization=basic`, and `system_authz.rego` allows only `POST /v1/data/agentguard/decision` and `GET /health`. Uploading, deleting or reading policy or data returns 401. So something that reaches the `pdp` network still can't replace the policy.
+* **Bundle version:** every decision carries `bundle_version` for the audit trail.
+
+## Database roles (ADR-004)
+
+The owner runs migrations. The API connects as a role that has no DDL rights, owns nothing and can't escalate. From M1 it can also only `INSERT`/`SELECT` the audit table.

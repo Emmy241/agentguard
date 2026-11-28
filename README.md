@@ -1,0 +1,71 @@
+# AgentGuard — AI Agent Identity & Security Gateway
+
+AgentGuard is a security gateway for tool-using AI agents. Agents never call tools directly. Every tool call goes through the gateway, which:
+
+* checks the agent's identity;
+* checks the arguments against the tool's schema;
+* resolves the resource inside the agent's own tenant;
+* asks an external policy engine (OPA) for a decision;
+* requires human approval for high-risk actions;
+* writes an audit record **before** anything runs.
+
+The security claim never depends on the model behaving well. The test lab drives the gateway with an agent that obeys every instruction injected into the content it reads.
+
+> **Status: M0 (foundation).** The stack, configuration, health checks, the locked-down policy engine, least-privilege database role and CI are in place. Agents, tools, policies and approvals arrive in M1–M7 ([PLAN.md](PLAN.md)). All data is synthetic.
+
+## Architecture
+
+```
+browser ──▶ web (nginx) ──▶ api (FastAPI: management /api, gateway /gateway/v1) ──▶ db (PostgreSQL)
+                               │ internal network "pdp"      │ internal network "tools"
+                               ▼                             ▼
+                          opa (stateless,               tool-services (mock tools,
+                          decisions + health only)      synthetic data)
+```
+
+Only `web` publishes a port, bound to `127.0.0.1`. OPA and the tool services sit on internal networks that have no internet access and that only the API joins. See [docs/architecture.md](docs/architecture.md) and the [threat model](docs/threat-model.md).
+
+## Quick start
+
+You need Docker with Compose v2.
+
+```bash
+cp .env.example .env
+# Fill in every empty value. Generate each secret with:
+#   python -c "import secrets; print(secrets.token_urlsafe(48))"
+docker compose up -d --build
+curl http://127.0.0.1:8080/api/readyz
+# {"status":"ready","checks":{"database":"ok","policy_engine":"ok"}}
+```
+
+Open <http://127.0.0.1:8080>. If OPA is stopped, readiness reports `policy_engine: fail` and returns 503. From M4 onward every gateway call is denied while it's down (fail closed).
+
+## Development
+
+| Part | Tooling | Commands |
+|---|---|---|
+| `api/` | Python 3.12, [uv](https://docs.astral.sh/uv/) | `uv sync`, `uv run ruff check .`, `uv run mypy app tests`, `uv run pytest` (set `TEST_DATABASE_URL` for integration tests) |
+| `tool-services/` | same as `api/` | same as `api/` |
+| `policy/` | OPA | `opa fmt --list --fail policy`, `opa check --strict policy`, `opa test -v policy` |
+| `web/` | Node 24, pnpm 9 | `pnpm install`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm e2e` (against a running stack) |
+
+CI (`.github/workflows/ci.yml`) runs all of the above. It also runs Gitleaks, Semgrep, OSV-Scanner and Trivy, plus a `containers` job against the live stack, which checks:
+
+* network isolation;
+* OPA API lockdown;
+* fail-closed readiness;
+* DB least privilege;
+* no secrets in logs;
+* Playwright;
+* Schemathesis.
+
+## Documentation
+
+* [PLAN.md](PLAN.md): architecture, milestones and the acceptance-criteria map
+* [docs/threat-model.md](docs/threat-model.md), [docs/architecture.md](docs/architecture.md), [docs/limitations.md](docs/limitations.md), [docs/wireframes.md](docs/wireframes.md)
+* ADRs:
+  * [001 OPA as a stateless PDP](docs/adr/001-opa-stateless-pdp.md)
+  * [002 agent credentials](docs/adr/002-agent-credentials.md)
+  * [003 approval binding](docs/adr/003-approval-binding.md)
+  * [004 least-privilege DB role](docs/adr/004-least-privilege-db-role.md)
+  * [005 no LLM; assume-compromised agent](docs/adr/005-no-llm-assume-compromised-agent.md)
