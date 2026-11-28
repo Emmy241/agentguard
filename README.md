@@ -11,7 +11,9 @@ AgentGuard is a security gateway for tool-using AI agents. Agents never call too
 
 The security claim never depends on the model behaving well. The test lab drives the gateway with an agent that obeys every instruction injected into the content it reads.
 
-> **Status: M2 (agent identity).** Agents are registered per tenant and get hashed, show-once credentials with rotation and expiry. Suspend and revoke use a dry run plus typed confirmation, and the gateway resolves every call to an agent identity with no caching. This builds on M0–M1: tenants, roles, the audit trail, the locked-down policy engine and the least-privilege database role. Tools, policies and approvals arrive in M3–M7 ([PLAN.md](PLAN.md)). All data is synthetic.
+> **Status: M3 (tool registry).** Tools are registered from a fixed four-adapter catalogue (no shell, URL or code tools). Every schema is validated as untrusted metadata, versions are immutable, and risk floors and base scopes can't be lowered. Mock tool services need a separate token per tool, re-check the tenant, and keep their own execution counter.
+>
+> **Earlier, M2 (agent identity).** Agents are registered per tenant and get hashed, show-once credentials with rotation and expiry. Suspend and revoke use a dry run plus typed confirmation, and the gateway resolves every call to an agent identity with no caching. This builds on M0–M1: tenants, roles, the audit trail, the locked-down policy engine and the least-privilege database role. Tools, policies and approvals arrive in M3–M7 ([PLAN.md](PLAN.md)). All data is synthetic.
 
 ## Architecture
 

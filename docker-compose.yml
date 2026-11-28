@@ -89,8 +89,13 @@ services:
     build: ./tool-services
     image: agentguard-tool-services:local
     <<: *hardening
-    # No variables from .env: the tool services never see the API's secrets. Per-tool
-    # tokens are added in M3.
+    # Only its own tokens (no env_file): the tool services never see the API's secrets.
+    environment:
+      TOOL_TOKEN_CUSTOMER_LOOKUP: ${TOOL_TOKEN_CUSTOMER_LOOKUP:?set TOOL_TOKEN_CUSTOMER_LOOKUP in .env}
+      TOOL_TOKEN_DOCUMENT_SEARCH: ${TOOL_TOKEN_DOCUMENT_SEARCH:?set TOOL_TOKEN_DOCUMENT_SEARCH in .env}
+      TOOL_TOKEN_EMAIL_SEND: ${TOOL_TOKEN_EMAIL_SEND:?set TOOL_TOKEN_EMAIL_SEND in .env}
+      TOOL_TOKEN_TICKET_CREATE: ${TOOL_TOKEN_TICKET_CREATE:?set TOOL_TOKEN_TICKET_CREATE in .env}
+      TOOL_LAB_TOKEN: ${TOOL_LAB_TOKEN:?set TOOL_LAB_TOKEN in .env}
     networks: [tools]
     restart: unless-stopped
 

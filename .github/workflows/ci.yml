@@ -139,7 +139,12 @@ jobs:
           sed -i \
             -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(gen 24)|" \
             -e "s|^AGENTGUARD_SECRET_KEY=.*|AGENTGUARD_SECRET_KEY=$(gen 48)|" \
-            -e "s|^AGENTGUARD_APP_DB_PASSWORD=.*|AGENTGUARD_APP_DB_PASSWORD=$(gen 24)|" .env
+            -e "s|^AGENTGUARD_APP_DB_PASSWORD=.*|AGENTGUARD_APP_DB_PASSWORD=$(gen 24)|" \
+            -e "s|^TOOL_TOKEN_CUSTOMER_LOOKUP=.*|TOOL_TOKEN_CUSTOMER_LOOKUP=$(gen 32)|" \
+            -e "s|^TOOL_TOKEN_DOCUMENT_SEARCH=.*|TOOL_TOKEN_DOCUMENT_SEARCH=$(gen 32)|" \
+            -e "s|^TOOL_TOKEN_EMAIL_SEND=.*|TOOL_TOKEN_EMAIL_SEND=$(gen 32)|" \
+            -e "s|^TOOL_TOKEN_TICKET_CREATE=.*|TOOL_TOKEN_TICKET_CREATE=$(gen 32)|" \
+            -e "s|^TOOL_LAB_TOKEN=.*|TOOL_LAB_TOKEN=$(gen 32)|" .env
       - run: docker compose build
       - run: docker compose up -d
       - name: Wait for readiness through the web proxy
@@ -207,7 +212,8 @@ jobs:
           for stmt in ('CREATE TABLE attacker (id int)', 'DROP TABLE alembic_version',
                        'UPDATE alembic_version SET version_num = 0',
                        'DELETE FROM audit_events', 'TRUNCATE audit_events',
-                       'ALTER TABLE audit_events DISABLE TRIGGER ALL'):
+                       'ALTER TABLE audit_events DISABLE TRIGGER ALL',
+                       'DELETE FROM tool_versions', 'ALTER TABLE tool_versions DISABLE TRIGGER ALL'):
               try:
                   with e.begin() as c:
                       c.execute(text(stmt))
@@ -229,10 +235,40 @@ jobs:
       - name: Gateway is reachable through nginx and refuses anonymous calls
         run: |
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/gateway/v1/whoami)" = 401
+      - name: Tool services enforce per-tool tokens and tenant scoping (live)
+        run: |
+          token() { grep "^$1=" .env | cut -d= -f2-; }
+          docker compose exec -T \
+            -e LOOKUP="$(token TOOL_TOKEN_CUSTOMER_LOOKUP)" -e EMAIL="$(token TOOL_TOKEN_EMAIL_SEND)" \
+            -e LAB="$(token TOOL_LAB_TOKEN)" api python - <<'PY'
+          import os, sys, httpx
+          c = httpx.Client(base_url="http://tool-services:8000", timeout=5, trust_env=False)
+          def call(token, tenant, customer):
+              h = {"X-AgentGuard-Tenant": tenant}
+              if token:
+                  h["Authorization"] = f"Bearer {token}"
+              return c.post("/tools/customer_lookup", json={"customer_id": customer}, headers=h)
+          checks = {
+              "no token": (call(None, "acme", "c-1001").status_code, 401),
+              "other tool's token": (call(os.environ["EMAIL"], "acme", "c-1001").status_code, 401),
+              "lab token": (call(os.environ["LAB"], "acme", "c-1001").status_code, 401),
+              "other tenant's customer": (call(os.environ["LOOKUP"], "acme", "c-2001").status_code, 404),
+              "own customer": (call(os.environ["LOOKUP"], "acme", "c-1001").status_code, 200),
+          }
+          bad = {k: v for k, v in checks.items() if v[0] != v[1]}
+          if bad:
+              sys.exit(f"unexpected: {bad}")
+          counts = c.get("/lab/executions", headers={"Authorization": f"Bearer {os.environ['LAB']}"}).json()
+          assert counts["executed"] == {"customer_lookup:acme": 1}, counts
+          c.post("/lab/reset", headers={"Authorization": f"Bearer {os.environ['LAB']}"})
+          print("per-tool tokens and tenant scoping enforced; counter saw exactly one execution")
+          PY
       - name: No secrets in container logs
         run: |
           logs=$(docker compose logs --no-color)
-          for key in POSTGRES_PASSWORD AGENTGUARD_SECRET_KEY AGENTGUARD_APP_DB_PASSWORD; do
+          for key in POSTGRES_PASSWORD AGENTGUARD_SECRET_KEY AGENTGUARD_APP_DB_PASSWORD \
+            TOOL_TOKEN_CUSTOMER_LOOKUP TOOL_TOKEN_DOCUMENT_SEARCH TOOL_TOKEN_EMAIL_SEND \
+            TOOL_TOKEN_TICKET_CREATE TOOL_LAB_TOKEN; do
             value=$(grep "^$key=" .env | cut -d= -f2-)
             if grep -qF -- "$value" <<<"$logs"; then echo "$key leaked into logs"; exit 1; fi
           done

@@ -39,6 +39,10 @@ function describe(body: unknown, status: number): string {
     const detail = (body as { detail: unknown }).detail;
     if (typeof detail === "string") return detail;
     if (Array.isArray(detail)) return "Some fields are invalid. Check the form and try again.";
+    if (detail && typeof detail === "object" && "message" in detail) {
+      const message = (detail as { message: unknown }).message;
+      if (typeof message === "string") return message;
+    }
   }
   return `Request failed (${status})`;
 }
@@ -195,6 +199,65 @@ export interface Impact {
   reversible: boolean;
   confirm_with: string;
   applied: boolean;
+}
+
+export type RiskTier = "low" | "medium" | "high" | "critical";
+export const RISK_TIERS: RiskTier[] = ["low", "medium", "high", "critical"];
+
+export interface ToolVersion {
+  id: string;
+  version: number;
+  adapter: string;
+  action: string;
+  resource_type: string;
+  resource_arg: string | null;
+  description: string;
+  input_schema: Record<string, unknown>;
+  schema_sha256: string;
+  risk_tier: RiskTier;
+  required_scopes: string[];
+  timeout_ms: number;
+  rate_limit_per_min: number;
+  change_note: string;
+  created_at: string;
+}
+
+export interface Tool {
+  id: string;
+  tenant_id: string;
+  name: string;
+  enabled: boolean;
+  created_at: string;
+  current: ToolVersion;
+}
+
+export interface ToolDetail extends Tool {
+  versions: ToolVersion[];
+}
+
+export interface Adapter {
+  key: string;
+  label: string;
+  description: string;
+  action: string;
+  resource_type: string;
+  resource_arg: string | null;
+  min_risk: RiskTier;
+  base_scope: string;
+  max_timeout_ms: number;
+  default_schema: Record<string, unknown>;
+}
+
+/** Problems listed by the server when a tool definition is rejected (422). */
+export function toolProblems(data: unknown): string[] {
+  if (data && typeof data === "object" && "detail" in data) {
+    const detail = (data as { detail: unknown }).detail;
+    if (detail && typeof detail === "object" && "problems" in detail) {
+      const problems = (detail as { problems: unknown }).problems;
+      if (Array.isArray(problems)) return problems.map(String);
+    }
+  }
+  return [];
 }
 
 export interface Readiness {

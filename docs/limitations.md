@@ -1,8 +1,11 @@
 # Limitations
 
-Updated every milestone. At M2:
+Updated every milestone. At M3:
 
-* **The gateway only identifies agents so far.** `GET /gateway/v1/whoami` resolves a key to its agent and tenant. Tool calls, policy decisions and approvals arrive in M3–M5, and the navigation shows those sections as "Planned".
+* **Tools are registered but not yet callable through the gateway.** The registry, versions and mock tool services exist, but invocation, policy decisions and approvals arrive in M4–M5. Until then, disabling a tool or changing its risk tier has no runtime effect.
+* **Tool schemas are deliberately narrow.** Only flat string and integer arguments are supported, with no nested objects or arrays. This keeps validation closed-world.
+* **Regex safety is a static check.** Patterns with known catastrophic-backtracking shapes are rejected at registration. M4 also evaluates patterns with a time limit, because a static check can't catch every case.
+* **The resource directory is synthetic and seeded.** In a real deployment it would be fed from the systems of record.
 * **Agent scopes are declarations, not permissions.** Until M4 nothing is allowed by them, and from M4 every call still needs a policy decision.
 * **Gateway authentication failures are logged, not audited.** The structured log records the reason and key ID. Audit entries for gateway decisions arrive with the decision pipeline in M4. The failure rate limit is in memory, per process.
 * **`last_used_at` is updated at most once a minute per credential.** It shows recency, not a count of calls.

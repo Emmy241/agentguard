@@ -94,6 +94,10 @@ def _probe_audit_row(conn: Connection) -> None:
         "DROP TRIGGER audit_events_no_update_delete ON audit_events",
         "DROP TABLE audit_events",
         "DROP TABLE users",
+        "UPDATE tool_versions SET risk_tier = 'low'",
+        "DELETE FROM tool_versions",
+        "TRUNCATE tool_versions",
+        "ALTER TABLE tool_versions DISABLE TRIGGER ALL",
     ],
 )
 def test_runtime_role_cannot_tamper_with_audit(app_engine: Engine, statement: str) -> None:

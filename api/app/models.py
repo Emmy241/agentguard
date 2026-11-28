@@ -25,6 +25,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.adapters.catalog import RiskTier
 from app.db import Base
 
 
@@ -221,6 +222,76 @@ class AgentCredential(Base):
 
     def __repr__(self) -> str:  # never include secret_sha256
         return f"AgentCredential(id={self.id}, key_id={self.key_id!r})"
+
+
+class Tool(Base):
+    """A tool registered in one tenant. Its behaviour lives in immutable ``ToolVersion`` rows;
+    every change creates a new version, and approvals (M5) bind to a version ID."""
+
+    __tablename__ = "tools"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    enabled: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    current_version_id: Mapped[uuid.UUID | None] = mapped_column()
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_tools_tenant_name"),)
+
+
+class ToolVersion(Base):
+    """Append-only (trigger + least-privilege role). Never updated or deleted."""
+
+    __tablename__ = "tool_versions"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tool_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tools.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    version: Mapped[int] = mapped_column(nullable=False)
+    adapter: Mapped[str] = mapped_column(String(32), nullable=False)
+    action: Mapped[str] = mapped_column(String(16), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    resource_arg: Mapped[str | None] = mapped_column(String(32))
+    description: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    input_schema: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    schema_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    risk_tier: Mapped[RiskTier] = mapped_column(_enum(RiskTier, "risk_tier"), nullable=False)
+    required_scopes: Mapped[list[str]] = mapped_column(JSON, nullable=False)
+    timeout_ms: Mapped[int] = mapped_column(nullable=False)
+    rate_limit_per_min: Mapped[int] = mapped_column(nullable=False)
+    change_note: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    created_by: Mapped[uuid.UUID | None] = mapped_column()
+    created_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (UniqueConstraint("tool_id", "version", name="uq_tool_versions_number"),)
+
+
+class Resource(Base):
+    """Synthetic resource directory: which tenant owns which downstream resource. The
+    gateway (M4) resolves a tool call's resource here before asking the policy engine."""
+
+    __tablename__ = "resources"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    type: Mapped[str] = mapped_column(String(32), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    attributes: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    is_demo: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+
+    # External IDs are globally unique per type, so an ID can never be ambiguous between
+    # tenants: resolution yields exactly one owner or none.
+    __table_args__ = (UniqueConstraint("type", "external_id", name="uq_resources_type_external"),)
 
 
 class ActorType(StrEnum):

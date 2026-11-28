@@ -157,3 +157,4 @@ TenantReader = Annotated[TenantAccess, Depends(require_tenant(Permission.TENANT_
 MembersManager = Annotated[TenantAccess, Depends(require_tenant(Permission.MEMBERS_MANAGE))]
 AuditReader = Annotated[TenantAccess, Depends(require_tenant(Permission.AUDIT_READ))]
 AgentsManager = Annotated[TenantAccess, Depends(require_tenant(Permission.AGENTS_MANAGE))]
+ToolsManager = Annotated[TenantAccess, Depends(require_tenant(Permission.TOOLS_MANAGE))]

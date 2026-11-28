@@ -169,7 +169,8 @@ describe("shell", () => {
     expect(nav.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
     expect(nav.getByRole("link", { name: "Settings" })).toBeInTheDocument();
     expect(nav.getByRole("link", { name: "Agents" })).toBeInTheDocument();
-    for (const label of ["Tools", "Policies", "Approvals", "Activity", "Test Lab"]) {
+    expect(nav.getByRole("link", { name: "Tools" })).toBeInTheDocument();
+    for (const label of ["Policies", "Approvals", "Activity", "Test Lab"]) {
       expect(nav.getByText(label).closest("[aria-disabled]")).not.toBeNull();
     }
     expect(await screen.findAllByText("Available")).toHaveLength(2);

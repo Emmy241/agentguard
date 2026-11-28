@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from app.adapters.catalog import RiskTier
 from app.models import ActorType, AgentEnvironment, AgentStatus, AuditOutcome, TenantRole
 
 # Login identifier, not a deliverable address: synthetic accounts use the reserved .local TLD.
@@ -228,3 +229,93 @@ class Impact(BaseModel):
     reversible: bool
     confirm_with: str
     applied: bool
+
+
+# --- tools (M3) --------------------------------------------------------------------------
+
+ToolName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, pattern=r"^[a-z][a-z0-9_]{0,30}(\.[a-z][a-z0-9_]{0,30}){1,2}$"
+    ),
+]
+ChangeNote = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+
+
+class ToolCreate(StrictModel):
+    name: ToolName
+    adapter: Annotated[str, StringConstraints(max_length=32)]
+    description: Description = ""
+    # Omitted: the adapter's widest allowed schema. Always validated as untrusted metadata.
+    input_schema: dict[str, Any] | None = None
+    risk_tier: RiskTier | None = None  # defaults to the adapter's floor; cannot go below it
+    required_scopes: list[Scope] | None = Field(default=None, max_length=8)
+    timeout_ms: int = Field(default=3_000, ge=100, le=10_000)
+    rate_limit_per_min: int = Field(default=60, ge=1, le=600)
+
+    @field_validator("required_scopes")
+    @classmethod
+    def _dedupe(cls, value: list[str] | None) -> list[str] | None:
+        return None if value is None else _unique_sorted(value)
+
+
+class ToolUpdate(StrictModel):
+    """Any change creates a new immutable version. The adapter cannot change."""
+
+    description: Description | None = None
+    input_schema: dict[str, Any] | None = None
+    risk_tier: RiskTier | None = None
+    required_scopes: list[Scope] | None = Field(default=None, max_length=8)
+    timeout_ms: int | None = Field(default=None, ge=100, le=10_000)
+    rate_limit_per_min: int | None = Field(default=None, ge=1, le=600)
+    change_note: ChangeNote = ""
+
+    @field_validator("required_scopes")
+    @classmethod
+    def _dedupe(cls, value: list[str] | None) -> list[str] | None:
+        return None if value is None else _unique_sorted(value)
+
+
+class ToolVersionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    version: int
+    adapter: str
+    action: str
+    resource_type: str
+    resource_arg: str | None
+    description: str
+    input_schema: dict[str, Any]
+    schema_sha256: str
+    risk_tier: RiskTier
+    required_scopes: list[str]
+    timeout_ms: int
+    rate_limit_per_min: int
+    change_note: str
+    created_at: datetime
+
+
+class ToolOut(BaseModel):
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    name: str
+    enabled: bool
+    created_at: datetime
+    current: ToolVersionOut
+
+
+class ToolDetailOut(ToolOut):
+    versions: list[ToolVersionOut]
+
+
+class AdapterOut(BaseModel):
+    key: str
+    label: str
+    description: str
+    action: str
+    resource_type: str
+    resource_arg: str | None
+    min_risk: RiskTier
+    base_scope: str
+    max_timeout_ms: int
+    default_schema: dict[str, Any]

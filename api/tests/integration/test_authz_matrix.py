@@ -29,7 +29,9 @@ pytestmark = pytest.mark.integration
 @dataclass(frozen=True)
 class Route:
     method: str
-    path: str  # {t} tenant, {m} member, {a} active agent, {c} its credential, {p} paused agent
+    # {t} tenant, {m} member, {a} active agent, {c} its credential, {p} paused agent,
+    # {o} enabled tool, {x} disabled tool
+    path: str
     permission: Permission
     ok_status: int
     body: dict[str, Any] | None = None
@@ -88,9 +90,38 @@ ROUTES = [
         200,
         {"dry_run": False, "confirm": "matrix-bot"},
     ),
+    # --- tools (M3) ---
+    Route("GET", "/api/tenants/{t}/tool-adapters", Permission.TENANT_READ, 200),
+    Route("GET", "/api/tenants/{t}/tools", Permission.TENANT_READ, 200),
+    Route(
+        "POST",
+        "/api/tenants/{t}/tools",
+        Permission.TOOLS_MANAGE,
+        201,
+        {"name": "ticket.create", "adapter": "ticket_create"},
+    ),
+    Route("GET", "/api/tenants/{t}/tools/{o}", Permission.TENANT_READ, 200),
+    Route(
+        "PATCH",
+        "/api/tenants/{t}/tools/{o}",
+        Permission.TOOLS_MANAGE,
+        200,
+        {"description": "changed", "change_note": "matrix"},
+    ),
+    Route("POST", "/api/tenants/{t}/tools/{o}/disable", Permission.TOOLS_MANAGE, 200),
+    Route("POST", "/api/tenants/{t}/tools/{x}/enable", Permission.TOOLS_MANAGE, 200),
 ]
 
-SNAPSHOT_SUFFIXES = ("", "/members", "/agents", "/agents/{a}", "/agents/{p}")
+SNAPSHOT_SUFFIXES = (
+    "",
+    "/members",
+    "/agents",
+    "/agents/{a}",
+    "/agents/{p}",
+    "/tools",
+    "/tools/{o}",
+    "/tools/{x}",
+)
 MEMBER_ROLES = [role.value for role in TenantRole]
 CALLERS = ["anonymous", "outsider", "other_tenant_admin", *MEMBER_ROLES]
 
@@ -106,6 +137,8 @@ class Scenario:
     credential_id: str
     key_id: str
     paused_agent_id: str
+    tool_id: str
+    disabled_tool_id: str
     world: World
 
 
@@ -129,6 +162,10 @@ def scenario(world: World) -> Scenario:
         f"{base}/{paused['id']}/suspend", json={"dry_run": False, "confirm": "paused-bot"}
     )
     assert resp.status_code == 200, resp.text
+    tools = f"/api/tenants/{tenant.id}/tools"
+    tool = admin.post(tools, json={"name": "customer.lookup", "adapter": "customer_lookup"}).json()
+    off = admin.post(tools, json={"name": "document.search", "adapter": "document_search"}).json()
+    assert admin.post(f"{tools}/{off['id']}/disable").status_code == 200
     return Scenario(
         members,
         outsider,
@@ -139,6 +176,8 @@ def scenario(world: World) -> Scenario:
         cred["id"],
         cred["key_id"],
         paused["id"],
+        tool["id"],
+        off["id"],
         world,
     )
 
@@ -150,6 +189,8 @@ def _format(s: Scenario, template: str, tenant_id: str | None = None) -> str:
         a=s.agent_id,
         c=s.credential_id,
         p=s.paused_agent_id,
+        o=s.tool_id,
+        x=s.disabled_tool_id,
     )
 
 
@@ -233,7 +274,9 @@ def test_every_tenant_route_is_in_matrix(scenario: Scenario) -> None:
             .replace("{m}", "{user_id}")
             .replace("{a}", "{agent_id}")
             .replace("{p}", "{agent_id}")
-            .replace("{c}", "{credential_id}"),
+            .replace("{c}", "{credential_id}")
+            .replace("{o}", "{tool_id}")
+            .replace("{x}", "{tool_id}"),
         )
         for r in ROUTES
     }

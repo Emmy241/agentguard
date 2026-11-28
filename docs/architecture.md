@@ -11,7 +11,7 @@ AgentGuard is a modular monolith (`api`) with three supporting services. The ful
 | `migrate` | app | One-shot: `alembic upgrade head`, then `provision-app-role` | The only service that uses the owner credentials |
 | `db` | app | PostgreSQL 17 | Not published |
 | `opa` | pdp (internal) | Stateless policy decision point | API restricted to decisions and health by `system_authz.rego` |
-| `tool-services` | tools (internal) | Mock tools with synthetic data (from M3) | Receives no variables from `.env` |
+| `tool-services` | tools (internal) | Mock tools with synthetic data: `customer_lookup`, `document_search` (includes injected documents), `email_send` (mock outbox), `ticket_create`; plus a token-protected execution counter | Receives only its own tokens, never the API's secrets. A token for one tool is refused by every other |
 
 `pdp` and `tools` are `internal: true`, so they have no route to the internet. `web` can't reach `opa` or `tool-services`, and CI checks this on every run.
 
@@ -33,6 +33,10 @@ Validation errors echo field locations and never the submitted input. Logs pass 
 ## Gateway identity (ADR-002)
 
 `/gateway/v1/*` uses bearer agent keys only (`agk_<key_id>.<secret>`). The API looks up the credential by key ID and compares the secret's SHA-256 in constant time. It then checks credential revocation and expiry and the agent's status, all read from Postgres on every request, so suspension and revocation apply to the next call. Every failure returns the same 401, except a suspended agent, which gets 403 `agent_suspended`. Failures are rate-limited per client IP. Session cookies are never accepted here, and agent keys are never accepted on `/api/*`.
+
+## Tool registry
+
+A tool is a tenant-scoped name bound to one adapter from the closed catalogue in `api/app/adapters/catalog.py`. The adapter fixes four things: the resource argument the gateway checks, the fields that may be forwarded, a minimum risk tier and base scope, and a timeout ceiling. The tool's input schema is validated as untrusted metadata (`api/app/domain/tool_schema.py`) and stored normalised with a SHA-256. Every change inserts a new row in `tool_versions`. That table is immutable twice over: a trigger blocks edits, and the runtime role can only `SELECT` and `INSERT` it. Approvals in M5 bind to a version ID.
 
 ## Readiness
 

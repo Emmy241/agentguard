@@ -15,7 +15,7 @@ from app.db import Database
 from app.logging_config import configure_logging
 from app.middleware import RequestContextMiddleware
 from app.pdp.client import OpaClient, PolicyDecisionPoint
-from app.routers import agents, auth, gateway, health, tenants
+from app.routers import agents, auth, gateway, health, tenants, tools
 from app.security.agent_auth import GatewayAuthLimiter
 from app.services.auth import LoginLimiter
 
@@ -67,6 +67,7 @@ def create_app(
     app.include_router(auth.router, prefix=API_PREFIX)
     app.include_router(tenants.router, prefix=API_PREFIX)
     app.include_router(agents.router, prefix=API_PREFIX)
+    app.include_router(tools.router, prefix=API_PREFIX)
     # Agent-facing API: own prefix, bearer keys only, never cookie sessions.
     app.include_router(gateway.router)
     app.add_middleware(RequestContextMiddleware)

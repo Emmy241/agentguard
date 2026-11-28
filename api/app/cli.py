@@ -24,6 +24,7 @@ from sqlalchemy.orm import Session as DbSession
 from app.config import load_settings
 from app.db import Database
 from app.db_roles import RoleConfigError, provision_app_role
+from app.demo import seed as demo_seed
 from app.models import Tenant, TenantRole, User
 from app.security.passwords import PasswordPolicyError
 from app.services import auth as auth_service
@@ -121,6 +122,9 @@ def seed_demo_cmd(db: DbSession) -> int:
                 )
             except tenant_service.MemberExistsError:
                 continue
+        resources = demo_seed.seed_resources(db, tenant)
+        tools = demo_seed.seed_tools(db, tenant, created[admin_email])
+        print(f"  {slug}: {resources} new resources, {tools} new tools")
     print("Carol (Globex) cannot see Acme, and no Acme member can see Globex.")
     return 0
 

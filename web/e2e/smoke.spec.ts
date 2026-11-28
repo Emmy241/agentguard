@@ -118,3 +118,48 @@ test("register an agent, issue a key, use it, suspend, resume and revoke", async
   await expect(page.getByRole("form", { name: "Issue credential" })).toHaveCount(0);
   expect((await whoami()).status()).toBe(401);
 });
+
+test("register a tool, version it, reject unsafe metadata, disable it", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel(/Email/).fill(EMAIL);
+  await page.getByLabel(/Password/).fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Tools" }).click();
+
+  const name = `lookup.e2e${Date.now().toString(36)}`;
+  const form = page.getByRole("form", { name: "Register tool" });
+  await form.getByLabel(/Adapter/).selectOption("customer_lookup");
+  await form.getByLabel(/Tool name/).fill(name);
+  await form.getByRole("button", { name: "Register tool" }).click();
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+  const definition = page.getByRole("region", { name: /Current definition \(v1\)/ });
+  await expect(definition).toContainText("fixed by the adapter");
+  await expect(definition).toContainText('"additionalProperties": false');
+
+  const version = page.getByRole("form", { name: "New version" });
+  await version.getByLabel("Risk tier").selectOption("medium");
+  await version.getByLabel("Change note").fill("raise risk");
+  await version.getByRole("button", { name: "Save as new version" }).click();
+  await expect(page.getByRole("region", { name: /Current definition \(v2\)/ })).toBeVisible();
+
+  // Unsafe metadata: a field the adapter never forwards, and a catastrophic regex.
+  const unsafe = {
+    type: "object",
+    properties: {
+      customer_id: { type: "string", maxLength: 64, pattern: "^(a+)+$" },
+      tenant_id: { type: "string", maxLength: 64 },
+    },
+    required: ["customer_id"],
+    additionalProperties: false,
+  };
+  await version.getByLabel(/Input schema/).fill(JSON.stringify(unsafe));
+  await version.getByRole("button", { name: "Save as new version" }).click();
+  await expect(version.getByText("Tool definition rejected")).toBeVisible();
+  await expect(version.getByText(/not forwarded by adapter/)).toBeVisible();
+  await expect(version.getByText(/catastrophic backtracking/)).toBeVisible();
+  await expect(page.getByRole("region", { name: /Current definition \(v2\)/ })).toBeVisible();
+
+  await page.getByRole("button", { name: "Disable…" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Disable tool" }).click();
+  await expect(page.getByRole("button", { name: "Enable" })).toBeVisible();
+});

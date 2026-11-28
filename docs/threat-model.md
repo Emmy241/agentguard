@@ -1,6 +1,6 @@
 # Threat model
 
-Version 0.3 (M2). It is updated each milestone, and every threat ends up either **Implemented** with a named test or listed in [limitations.md](limitations.md).
+Version 0.4 (M3). It is updated each milestone, and every threat ends up either **Implemented** with a named test or listed in [limitations.md](limitations.md).
 
 ## Scope and trust boundaries
 
@@ -22,15 +22,15 @@ Status shows when each control lands. ✅ means implemented and tested.
 | ID | Threat | Control | Status |
 |---|---|---|---|
 | T1 | Prompt injection makes the agent request harmful actions | Policy runs outside the model, using server-side attributes. Lab agent assumed compromised; property tests | M4–M6 |
-| T2 | Confused deputy: the agent uses the gateway's authority for another tenant | Tenant taken from the credential only; resource directory checked; tool services re-check the tenant | M3–M4 |
-| T3 | Tool misuse or an unregistered tool (shell, URL fetch) | Closed adapter catalogue, no URL fields, tenant-scoped registry, deny by default | M3–M4 |
+| T2 | Confused deputy: the agent uses the gateway's authority for another tenant | Tenant taken from the credential only (M2). Synthetic resource directory with globally unique external IDs, so ownership is never ambiguous. Tool services need a per-tool token (a token for one tool is refused by every other) and scope every lookup to the gateway-supplied tenant | Tool services and directory ✅ M3 (tool-services tests, CI live check); gateway resolution M4 |
+| T3 | Tool misuse or an unregistered tool (shell, URL fetch) | Closed adapter catalogue (4 adapters, no shell/fetch/code); no URL or endpoint field anywhere in a tool; tenant-scoped registry; the adapter, not the metadata, fixes the resource argument, risk floor, base scope and timeout ceiling; deny-by-default enforcement in M4 | Registry ✅ M3 (`test_tools.py`, mutation-tested); enforcement M4 |
 | T4 | Cross-tenant access through model-supplied arguments | Strict schemas (`additionalProperties: false`); identical denial for missing and other-tenant resources | M4 |
 | T5 | Agent credential theft or replay | 256-bit secrets stored as SHA-256 only and shown once; strict key format; overlap rotation; revocation and suspension checked on every call, with no caching; identical 401 for every failure; failed attempts rate-limited per IP; keys redacted from logs; nginx strips cookies from gateway requests | ✅ M2 (`test_gateway_identity.py`, `test_agent_keys.py`, `test_agents.py`; identity checks mutation-tested; CI log scan for agent keys) |
 | T6 | Approval replay or changed parameters | Binding to the JCS parameter hash, tool version, agent and resource; expiry; atomic single use | M5 |
 | T7 | Policy bypass: a tool runs without a decision | Single gateway path to adapters (import-linter); audit committed before execution | M4 |
 | T8 | **Policy engine failure treated as allow** | Fail closed on any error, timeout, non-200 response or malformed result. Readiness reports the PDP. | Readiness ✅ (M0: `test_readyz_503_when_policy_engine_down`, `test_readyz_fails_closed_when_opa_unreachable`, CI stops `opa`); gateway M4 |
 | T9 | **Runtime policy tampering through OPA's REST API** | OPA holds no data; `system_authz.rego` allows only decision and health calls; policy mounted read-only | ✅ M0 (`agentguard_test.rego`, CI "OPA API is locked down") |
-| T10 | Malicious tool metadata (ReDoS, schema bombs, remote `$ref`) | Schema subset validator with size, depth and pattern limits | M3 |
+| T10 | Malicious tool metadata (ReDoS, schema bombs, remote `$ref`) | Closed-world schema subset: `additionalProperties: false` required; flat fields the adapter forwards only; mandatory `maxLength`; limits may only tighten; no `$ref` or unknown keywords; 32 KB and depth-8 caps; regexes of at most 100 characters with no nested quantifiers, backreferences or lookaround. Versions are immutable (trigger plus runtime role), schemas hashed | ✅ M3 (`test_tool_schema.py` corpus of 31 attacks, `test_tools.py`, `test_db_roles.py`, Playwright) |
 | T11 | Audit tampering | Append-only triggers plus a runtime role limited to INSERT/SELECT on audit | ✅ M1 (`test_audit.py::test_audit_table_is_append_only_even_for_owner`, `test_db_roles.py::test_runtime_role_cannot_tamper_with_audit`, CI least-privilege step) |
 | T12 | **Database privilege escalation from a compromised API** | Separate owner and runtime roles; runtime role has no DDL, owns nothing, NOINHERIT, no CREATE on the schema | ✅ M0 (`test_runtime_role_cannot_change_schema_or_escalate`, CI least-privilege step) |
 | T13 | **Secrets leak through logs or errors** | Central redactor; config errors name variables, never values; generic 500s; readiness hides error details | ✅ M0 (`test_redaction.py`, `test_config.py`, `test_middleware.py`, CI log grep) |
