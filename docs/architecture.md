@@ -55,6 +55,10 @@ A tool is a tenant-scoped name bound to one adapter from the closed catalogue in
 
 Every audit row records the actor, tool version, resource, decision, reason, policy version and hash, bundle version, params hash and correlation ID.
 
+## Approvals (ADR-003, M5)
+
+When the decision is `require_approval`, the gateway stores an `approvals` row and commits it together with the audited decision. The row holds the agent, key ID, tool version, canonical arguments and their SHA-256, resource, policy version and expiry, and the response is `202` with the `approval_id`. An approver decides in the UI: the agent's owner can't decide, and approving requires typing the first 8 characters of the hash. The agent then repeats the identical call with `approval_id`. The policy is evaluated again, and the approval is consumed by a single `UPDATE … WHERE` on every binding, in the same transaction as the audited decision. A trigger keeps bindings immutable and terminal states final.
+
 ## Readiness
 
 `/api/healthz` is liveness only. `/api/readyz` checks both PostgreSQL and OPA (`GET /health`), each with a short timeout, and returns 503 naming the failed dependency but no error details. A missing PDP makes the service not ready, because from M4 every gateway call would be denied.

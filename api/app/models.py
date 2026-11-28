@@ -19,6 +19,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     String,
+    Text,
     UniqueConstraint,
     func,
     text,
@@ -337,6 +338,54 @@ class RateCounter(Base):
     count: Mapped[int] = mapped_column(nullable=False)
 
 
+class ApprovalStatus(StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    DENIED = "denied"
+    CONSUMED = "consumed"
+    CANCELLED = "cancelled"
+    # "expired" is not stored: a pending/approved request past expires_at is unusable.
+
+
+class Approval(Base):
+    """A human decision bound to one exact call (ADR-003): agent, tool version, canonical
+    parameters (and their hash), resource and expiry. Usable once."""
+
+    __tablename__ = "approvals"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    credential_key_id: Mapped[str] = mapped_column(String(16), nullable=False)
+    tool_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    tool_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    tool_version_id: Mapped[uuid.UUID] = mapped_column(nullable=False)
+    tool_version: Mapped[int] = mapped_column(nullable=False)
+    risk_tier: Mapped[str] = mapped_column(String(16), nullable=False)
+    params_canonical: Mapped[str] = mapped_column(Text, nullable=False)
+    params_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    resource_ref: Mapped[str] = mapped_column(String(254), nullable=False)
+    policy_version_id: Mapped[uuid.UUID | None] = mapped_column()
+    reason_code: Mapped[str] = mapped_column(String(48), nullable=False)
+    correlation_id: Mapped[str | None] = mapped_column(String(64))
+    status: Mapped[ApprovalStatus] = mapped_column(
+        _enum(ApprovalStatus, "approval_status"), nullable=False, default=ApprovalStatus.PENDING
+    )
+    requested_at: Mapped[datetime] = _created_at()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    decided_by: Mapped[uuid.UUID | None] = mapped_column()
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    agent: Mapped[Agent] = relationship(lazy="joined")
+
+
 class ActorType(StrEnum):
     USER = "user"
     AGENT = "agent"
@@ -378,3 +427,4 @@ class AuditEvent(Base):
     bundle_version: Mapped[str | None] = mapped_column(String(32))
     params_sha256: Mapped[str | None] = mapped_column(String(64))
     latency_ms: Mapped[int | None] = mapped_column()
+    approval_id: Mapped[uuid.UUID | None] = mapped_column()

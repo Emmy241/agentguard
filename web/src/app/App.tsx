@@ -10,6 +10,7 @@ import { AgentsPage } from "../features/agents/AgentsPage";
 import { ToolDetailPage } from "../features/tools/ToolDetailPage";
 import { ToolsPage } from "../features/tools/ToolsPage";
 import { PoliciesPage } from "../features/policies/PoliciesPage";
+import { ApprovalsPage } from "../features/approvals/ApprovalsPage";
 import { Overview } from "../features/overview/Overview";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { TenantProvider, useTenant } from "../features/tenants/TenantProvider";
@@ -47,6 +48,7 @@ function crumbFor(pathname: string): string {
   if (pathname.startsWith("/tools/")) return "Tools / Tool";
   if (pathname.startsWith("/tools")) return "Tools";
   if (pathname.startsWith("/policies")) return "Policies";
+  if (pathname.startsWith("/approvals")) return "Approvals";
   if (pathname === "/") return "Overview";
   return "Not found";
 }
@@ -176,6 +178,7 @@ function Shell() {
             <Route path="/tools" element={<ToolsPage />} />
             <Route path="/tools/:toolId" element={<ToolDetailPage />} />
             <Route path="/policies" element={<PoliciesPage />} />
+            <Route path="/approvals" element={<ApprovalsPage />} />
             <Route path="*" element={<EmptyState title="Page not found" />} />
           </Routes>
         </main>

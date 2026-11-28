@@ -171,7 +171,8 @@ describe("shell", () => {
     expect(nav.getByRole("link", { name: "Agents" })).toBeInTheDocument();
     expect(nav.getByRole("link", { name: "Tools" })).toBeInTheDocument();
     expect(nav.getByRole("link", { name: "Policies" })).toBeInTheDocument();
-    for (const label of ["Approvals", "Activity", "Test Lab"]) {
+    expect(nav.getByRole("link", { name: "Approvals" })).toBeInTheDocument();
+    for (const label of ["Activity", "Test Lab"]) {
       expect(nav.getByText(label).closest("[aria-disabled]")).not.toBeNull();
     }
     expect(await screen.findAllByText("Available")).toHaveLength(2);

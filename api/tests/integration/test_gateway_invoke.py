@@ -11,10 +11,11 @@ from __future__ import annotations
 
 import json
 import threading
+import time
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.config import Settings
@@ -369,8 +370,23 @@ def test_slow_tool_times_out_without_a_result(gw: Gateway) -> None:
     assert "result" not in body(resp)
     events = gw.audit(body(resp)["correlation_id"])
     assert [e.reason_code for e in events] == ["rule_allows", "tool_timeout"]
+    # The gateway gave up, but the downstream call may still finish: wait for it so it is
+    # observed here (and cannot leak into the next test's counter).
+    deadline = time.monotonic() + 6
+    while gw.tools.executed() != {"customer_lookup:acme": 1} and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert gw.tools.executed() == {"customer_lookup:acme": 1}
 
 
+@pytest.fixture
+def fixed_window(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the one-minute window so a run straddling a minute boundary cannot flake (the
+    boundary behaviour itself is a documented limitation)."""
+    pinned = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+    monkeypatch.setattr("app.services.gateway.rate_window", lambda: pinned)
+
+
+@pytest.mark.usefixtures("fixed_window")
 def test_rate_limit_is_enforced_per_agent_and_tool(gw: Gateway) -> None:
     gw.patch_tool("customer.lookup", rate_limit_per_min=3)
     _, key = gw.agent()
@@ -383,6 +399,7 @@ def test_rate_limit_is_enforced_per_agent_and_tool(gw: Gateway) -> None:
     assert gw.call(other_key, "customer.lookup", {"customer_id": "c-1001"}).status_code == 200
 
 
+@pytest.mark.usefixtures("fixed_window")
 def test_rate_limit_holds_under_parallel_calls(gw: Gateway) -> None:
     gw.patch_tool("customer.lookup", rate_limit_per_min=4)
     _, key = gw.agent()
@@ -390,21 +407,23 @@ def test_rate_limit_holds_under_parallel_calls(gw: Gateway) -> None:
     lock = threading.Lock()
 
     def worker() -> None:
-        with TestClient(gw.world.app) as c:
-            r = c.post(
-                INVOKE,
-                json={"tool": "customer.lookup", "arguments": {"customer_id": "c-1001"}},
-                headers={"Authorization": f"Bearer {key}"},
-            )
-            with lock:
-                statuses.append(r.status_code)
+        # One shared, already-started client. A TestClient per thread would run the app's
+        # shutdown as each thread finished and close the shared OPA/tool clients under the
+        # other threads.
+        r = gw.client.post(
+            INVOKE,
+            json={"tool": "customer.lookup", "arguments": {"customer_id": "c-1001"}},
+            headers={"Authorization": f"Bearer {key}"},
+        )
+        with lock:
+            statuses.append(r.status_code)
 
     threads = [threading.Thread(target=worker) for _ in range(12)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
-    assert statuses.count(200) == 4 and statuses.count(429) == 8
+    assert statuses.count(200) == 4 and statuses.count(429) == 8, statuses
     assert gw.tools.executed() == {"customer_lookup:acme": 4}
 
 

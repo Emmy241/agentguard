@@ -179,11 +179,12 @@ test("draft a policy, simulate it, then activate it with the typed version", asy
       rules: [{ id: "e2e-reads", effect: "allow", tools: ["*"], agents: { labels: ["e2e"] } }],
     }),
   );
-  await draft.getByLabel("Note").fill("e2e draft");
+  const note = `e2e draft ${Date.now().toString(36)}`;
+  await draft.getByLabel("Note").fill(note);
   await draft.getByRole("button", { name: "Save draft" }).click();
 
   const version = page.getByRole("region", { name: /^Version \d+$/ });
-  await expect(version).toContainText("e2e draft");
+  await expect(version).toContainText(note);
   const heading = (await version.getByRole("heading").first().textContent()) ?? "";
   const number = heading.replace(/\D/g, "");
 
@@ -197,4 +198,87 @@ test("draft a policy, simulate it, then activate it with the typed version", asy
   await dialog.getByLabel(`Type v${number} to confirm`).fill(`v${number}`);
   await dialog.getByRole("button", { name: "Activate" }).click();
   await expect(page.getByRole("region", { name: `Version ${number}` })).toContainText("Active");
+});
+
+test("high-risk call waits for a second person, runs once, then cannot be replayed", async ({
+  page,
+  request,
+}) => {
+  const signIn = async (email: string) => {
+    await page.goto("/");
+    await page.getByLabel(/Email/).fill(email);
+    await page.getByLabel(/Password/).fill(PASSWORD);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    // A member of several tenants gets a switcher; a member of one sees its name.
+    const switcher = page.getByRole("combobox", { name: "Tenant" });
+    if ((await switcher.count()) > 0) {
+      await switcher.selectOption({ label: "Demo: Acme Support" });
+    }
+    await expect(page.getByRole("banner")).toContainText("Demo: Acme Support");
+  };
+
+  // The agent owner registers an email-capable support agent.
+  await signIn(EMAIL);
+  await page.getByRole("link", { name: "Agents" }).click();
+  const name = `mail-bot-${Date.now().toString(36)}`;
+  const form = page.getByRole("form", { name: "Register agent" });
+  await form.getByLabel(/^Name/).fill(name);
+  await form.getByLabel("Granted scopes").fill("email:send");
+  await form.getByLabel("Labels").fill("support");
+  await form.getByRole("button", { name: "Register agent" }).click();
+  await page.getByRole("form", { name: "Issue credential" }).getByRole("button").click();
+  const key = (await page.locator("code", { hasText: /^agk_/ }).first().textContent()) ?? "";
+  await page.getByRole("button", { name: "I have stored the key" }).click();
+
+  const email = {
+    to: "dana.whitfield@acme-customers.example",
+    subject: "Refund approved",
+    body: "Your refund is on its way.",
+  };
+  const invoke = (extra: Record<string, unknown> = {}) =>
+    request.post("/gateway/v1/invoke", {
+      data: { tool: "email.send", arguments: email, ...extra },
+      headers: { Authorization: `Bearer ${key}` },
+    });
+  const waiting = await invoke();
+  expect(waiting.status()).toBe(202);
+  const { approval_id, params_sha256 } = await waiting.json();
+
+  // The owner cannot approve their own agent's request.
+  await page.getByRole("link", { name: "Approvals" }).click();
+  await page
+    .getByRole("button", { name: `Review email.send request from ${name}` })
+    .first()
+    .click();
+  await expect(page.getByText(/another approver must decide/)).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click();
+
+  // A different approver approves the exact call by typing the hash prefix.
+  await signIn(MEMBER_EMAIL);
+  await page.getByRole("link", { name: "Approvals" }).click();
+  await page.getByRole("button", { name: `Review email.send request from ${name}` }).click();
+  await expect(page.getByText(/"dana.whitfield@acme-customers.example"/)).toBeVisible();
+  await page.getByRole("button", { name: "Approve…" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(/Type .* to confirm/).fill(params_sha256.slice(0, 8));
+  await dialog.getByRole("button", { name: "Approve" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  // Changed arguments are refused; the exact call runs once; a replay is refused.
+  const changed = await request.post("/gateway/v1/invoke", {
+    data: {
+      tool: "email.send",
+      arguments: { ...email, to: "ravi.menon@acme-customers.example" },
+      approval_id,
+    },
+    headers: { Authorization: `Bearer ${key}` },
+  });
+  expect((await changed.json()).reason).toBe("approval_invalid");
+  const ran = await invoke({ approval_id });
+  expect(ran.status()).toBe(200);
+  expect((await ran.json()).reason).toBe("approved");
+  const replay = await invoke({ approval_id });
+  expect(replay.status()).toBe(403);
+  expect((await replay.json()).reason).toBe("approval_invalid");
 });

@@ -12,6 +12,7 @@ if one is missed. The matrix grows with every milestone.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import uuid
 from dataclasses import dataclass
@@ -20,17 +21,20 @@ from typing import Any
 import httpx
 import pytest
 
-from app.models import Permission, TenantRole
+from app.models import Agent, Permission, TenantRole
+from app.services import approvals as approval_service
 from tests.integration.conftest import Actor, World
 
 pytestmark = pytest.mark.integration
+
+EMPTY_PARAMS_SHA256 = hashlib.sha256(b"{}").hexdigest()
 
 
 @dataclass(frozen=True)
 class Route:
     method: str
     # {t} tenant, {m} member, {a} active agent, {c} its credential, {p} paused agent,
-    # {o} enabled tool, {x} disabled tool, {d} draft policy version
+    # {o} enabled tool, {x} disabled tool, {d} draft policy version, {q} pending approval
     path: str
     permission: Permission
     ok_status: int
@@ -134,6 +138,17 @@ ROUTES = [
         200,
         {"confirm": "v1"},
     ),
+    # --- approvals (M5) ---
+    Route("GET", "/api/tenants/{t}/approvals", Permission.TENANT_READ, 200),
+    Route("GET", "/api/tenants/{t}/approvals/{q}", Permission.TENANT_READ, 200),
+    Route(
+        "POST",
+        "/api/tenants/{t}/approvals/{q}/approve",
+        Permission.APPROVALS_DECIDE,
+        200,
+        {"confirm": EMPTY_PARAMS_SHA256[:8]},
+    ),
+    Route("POST", "/api/tenants/{t}/approvals/{q}/deny", Permission.APPROVALS_DECIDE, 200, {}),
 ]
 
 SNAPSHOT_SUFFIXES = (
@@ -146,6 +161,7 @@ SNAPSHOT_SUFFIXES = (
     "/tools/{o}",
     "/tools/{x}",
     "/policies",
+    "/approvals",
 )
 MEMBER_ROLES = [role.value for role in TenantRole]
 CALLERS = ["anonymous", "outsider", "other_tenant_admin", *MEMBER_ROLES]
@@ -165,6 +181,7 @@ class Scenario:
     tool_id: str
     disabled_tool_id: str
     draft_policy_id: str
+    approval_id: str
     world: World
 
 
@@ -196,6 +213,35 @@ def scenario(world: World) -> Scenario:
         f"/api/tenants/{tenant.id}/policies",
         json={"document": {"rules": [{"id": "reads", "effect": "allow", "tools": ["*"]}]}},
     ).json()
+    # An approval whose agent is owned by another member, so separation of duties does not
+    # block the admin and approver in the success cases.
+    owned = admin.post(
+        base,
+        json={"name": "approval-bot", "environment": "production", "owner_user_id": str(target.id)},
+    ).json()
+    with world.database.session_factory() as db:
+        owned_agent = db.get(Agent, uuid.UUID(owned["id"]))
+        assert owned_agent is not None
+        approval = approval_service.create(
+            db,
+            agent=owned_agent,
+            key_id="0" * 16,
+            tool_id=uuid.uuid4(),
+            tool_name="email.send",
+            tool_version_id=uuid.uuid4(),
+            tool_version=1,
+            risk_tier="high",
+            params_canonical="{}",
+            params_sha256=EMPTY_PARAMS_SHA256,
+            resource_type="mailbox",
+            resource_ref="mailbox:acme-customers.example",
+            policy_version_id=None,
+            reason_code="risk_tier_floor",
+            correlation_id="matrix-approval-01",
+            ttl_minutes=15,
+        )
+        db.commit()
+        approval_id = str(approval.id)
     return Scenario(
         members,
         outsider,
@@ -209,6 +255,7 @@ def scenario(world: World) -> Scenario:
         tool["id"],
         off["id"],
         policy["id"],
+        approval_id,
         world,
     )
 
@@ -223,6 +270,7 @@ def _format(s: Scenario, template: str, tenant_id: str | None = None) -> str:
         o=s.tool_id,
         x=s.disabled_tool_id,
         d=s.draft_policy_id,
+        q=s.approval_id,
     )
 
 
@@ -309,7 +357,8 @@ def test_every_tenant_route_is_in_matrix(scenario: Scenario) -> None:
             .replace("{c}", "{credential_id}")
             .replace("{o}", "{tool_id}")
             .replace("{x}", "{tool_id}")
-            .replace("{d}", "{version_id}"),
+            .replace("{d}", "{version_id}")
+            .replace("{q}", "{approval_id}"),
         )
         for r in ROUTES
     }

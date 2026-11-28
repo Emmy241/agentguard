@@ -107,3 +107,38 @@ def test_client_never_follows_redirects_or_proxies() -> None:
     assert client._http.follow_redirects is False
     assert client._http._trust_env is False
     client.close()
+
+
+def _flaky(failures: list[Exception]) -> tuple[OpaClient, list[int]]:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if failures:
+            raise failures.pop(0)
+        return httpx.Response(200, json=GOOD)
+
+    return opa(handler), calls
+
+
+@pytest.mark.parametrize(
+    "error", [httpx.ReadError("stale"), httpx.RemoteProtocolError("closed"), httpx.WriteError("x")]
+)
+def test_one_retry_on_a_dead_pooled_connection(error: Exception) -> None:
+    client, calls = _flaky([error])
+    decision = decide(client, {})
+    assert decision.effect == "allow" and decision.pdp_ok
+    assert len(calls) == 2
+
+
+def test_second_connection_failure_still_fails_closed() -> None:
+    client, calls = _flaky([httpx.ReadError("a"), httpx.ReadError("b")])
+    decision = decide(client, {})
+    assert decision.reasons == ["policy_unavailable"] and len(calls) == 2
+
+
+@pytest.mark.parametrize("error", [httpx.ReadTimeout("slow"), httpx.ConnectError("refused")])
+def test_timeouts_and_refused_connections_are_not_retried(error: Exception) -> None:
+    client, calls = _flaky([error])
+    decision = decide(client, {})
+    assert decision.reasons == ["policy_unavailable"] and len(calls) == 1

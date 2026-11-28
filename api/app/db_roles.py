@@ -23,7 +23,7 @@ MIN_PASSWORD_LENGTH = 16
 APPEND_ONLY_TABLES = ("audit_events", "tool_versions")
 READ_ONLY_TABLES = ("alembic_version",)
 # Rows may change status but are never deleted (policy history must survive).
-NO_DELETE_TABLES = ("policy_versions",)
+NO_DELETE_TABLES = ("policy_versions", "approvals")
 
 
 class RoleConfigError(ValueError):
