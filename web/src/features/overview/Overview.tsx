@@ -33,7 +33,7 @@ export function Overview() {
     <>
       <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Overview</h1>
       <p className="mt-1 text-sm text-muted">
-        Platform status. Policies, approvals and gateway decisions become available in later
+        Platform status. Approval queues, activity and decision metrics become available in later
         milestones.
       </p>
 
@@ -73,7 +73,7 @@ export function Overview() {
           )}
           {pdpDown && (
             <p className="mt-3 text-sm text-danger">
-              The policy engine is unreachable. Every gateway call will be denied until it recovers
+              The policy engine is unreachable. Every gateway call is being denied until it recovers
               (fail closed).
             </p>
           )}

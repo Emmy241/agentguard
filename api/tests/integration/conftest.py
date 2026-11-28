@@ -176,3 +176,8 @@ def head_revision() -> str:
     ).get_current_head()
     assert head is not None
     return head
+
+
+# Live OPA and tool services for gateway tests.
+from tests.integration.gateway_support import gw  # noqa: E402, F401
+from tests.integration.live_services import opa_url, tool_server  # noqa: E402, F401

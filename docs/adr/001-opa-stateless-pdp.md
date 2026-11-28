@@ -1,6 +1,6 @@
 # ADR-001: OPA as a stateless, locked-down, fail-closed policy decision point
 
-Status: Accepted (M0). Date: 2026-11-28.
+Status: Accepted (M0); implemented (M4): fail-closed `decide()`, invariants and rules in Rego, a reference evaluator and a 66-case differential corpus. Date: 2026-11-28.
 
 ## Context
 The spec requires deny-by-default decisions made outside the LLM, and the service must **fail closed** when the policy service fails. An in-process evaluator is simpler, but it never really "fails", so the fail-closed claim would rest on simulated errors. OPA's REST API can also change policy and data at runtime, which would itself be a bypass path.

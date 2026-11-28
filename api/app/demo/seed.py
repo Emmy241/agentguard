@@ -118,3 +118,74 @@ def seed_tools(db: DbSession, tenant: Tenant, admin: User) -> int:
         )
         created += 1
     return created
+
+
+DEMO_POLICIES: dict[str, dict[str, Any]] = {
+    "acme": {
+        "rules": [
+            {
+                "id": "support-reads",
+                "description": "Support agents may look up customers and search the docs.",
+                "effect": "allow",
+                "tools": ["customer.lookup", "document.search"],
+                "agents": {"labels": ["support"]},
+            },
+            {
+                "id": "support-tickets",
+                "description": "Support agents may open tickets.",
+                "effect": "allow",
+                "tools": ["ticket.create"],
+                "agents": {"labels": ["support"]},
+            },
+            {
+                "id": "support-email",
+                "description": "Support agents may email customers (high risk: needs approval).",
+                "effect": "allow",
+                "tools": ["email.send"],
+                "agents": {"labels": ["support"]},
+            },
+            {
+                "id": "no-foreign-email",
+                "description": "Never email outside Acme's own domains (stops exfiltration).",
+                "effect": "deny",
+                "tools": ["email.send"],
+                "conditions": [
+                    {
+                        "attr": "derived.recipient_domain",
+                        "op": "not_in",
+                        "value": ["acme-customers.example", "acme.example"],
+                    }
+                ],
+            },
+        ]
+    },
+    "globex": {
+        "rules": [
+            {
+                "id": "reads",
+                "description": "Any Globex agent may look up customers and search documents.",
+                "effect": "allow",
+                "tools": ["customer.lookup", "document.search"],
+            }
+        ]
+    },
+}
+
+
+def seed_policy(db: DbSession, tenant: Tenant, admin: User) -> bool:
+    """Create and activate the demo policy if the tenant has no policy versions yet."""
+    from app.models import PolicyVersion
+    from app.schemas import PolicyDocument
+    from app.services import policies as policy_service
+
+    document = DEMO_POLICIES.get(tenant.slug)
+    if document is None:
+        return False
+    if db.scalar(select(PolicyVersion.id).where(PolicyVersion.tenant_id == tenant.id)):
+        return False
+    normalised = PolicyDocument.model_validate(document).normalised()
+    draft = policy_service.create_draft(
+        db, actor=admin, tenant=tenant, document=normalised, note="Demo policy"
+    )
+    policy_service.activate(db, actor=admin, tenant=tenant, version=draft, confirm="v1")
+    return True

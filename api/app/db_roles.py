@@ -22,6 +22,8 @@ ROLE_NAME = re.compile(r"^[a-z_][a-z0-9_]{2,62}$")
 MIN_PASSWORD_LENGTH = 16
 APPEND_ONLY_TABLES = ("audit_events", "tool_versions")
 READ_ONLY_TABLES = ("alembic_version",)
+# Rows may change status but are never deleted (policy history must survive).
+NO_DELETE_TABLES = ("policy_versions",)
 
 
 class RoleConfigError(ValueError):
@@ -57,6 +59,7 @@ def provision_app_role(owner_engine: Engine, role: str, password: str) -> None:
             existing = {row[0] for row in cur.fetchall()}
             append_only = [t for t in APPEND_ONLY_TABLES if t in existing]
             read_only = [t for t in READ_ONLY_TABLES if t in existing]
+            no_delete = [t for t in NO_DELETE_TABLES if t in existing]
             statements = [
                 sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
                     sql.Identifier(database), ident
@@ -77,6 +80,12 @@ def provision_app_role(owner_engine: Engine, role: str, password: str) -> None:
                         sql.Identifier(t), ident
                     )
                     for t in read_only
+                ),
+                *(
+                    sql.SQL("REVOKE DELETE, TRUNCATE ON {} FROM {}").format(
+                        sql.Identifier(t), ident
+                    )
+                    for t in no_delete
                 ),
                 sql.SQL("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {}").format(
                     ident

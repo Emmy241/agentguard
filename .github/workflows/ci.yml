@@ -42,9 +42,19 @@ jobs:
     env:
       CI: "true"
       TEST_DATABASE_URL: postgresql+psycopg://ci:ci-only-password@127.0.0.1:5432/agentguard_test
+      # Gateway and differential tests run against the real policy engine.
+      TEST_OPA_URL: http://127.0.0.1:8181
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }
+      - name: Start OPA with the repository policy (same flags as compose)
+        working-directory: .
+        run: |
+          docker run -d --name opa -p 127.0.0.1:8181:8181 -v "$PWD/policy:/policy:ro" "$IMG_OPA" \
+            run --server --addr=0.0.0.0:8181 --disable-telemetry --authorization=basic \
+            --log-level=error /policy/agentguard.rego /policy/system_authz.rego
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8181/health && exit 0; sleep 1; done
+          docker logs opa; exit 1
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with: { version: "${{ env.UV_VERSION }}" }
       - run: uv sync --frozen
@@ -232,9 +242,34 @@ jobs:
           done
           docker compose run --rm -T api python -m app.cli create-tenant \
             --name "CI tenant" --slug ci-tenant --admin-email e2e@ci.agentguard.local
+          # Synthetic demo tenants (resources, tools, active demo policy); passwords discarded.
+          docker compose run --rm -T api python -m app.cli seed-demo > /dev/null
+          docker compose run --rm -T api python -m app.cli add-member \
+            --tenant acme --email e2e@ci.agentguard.local --role admin
       - name: Gateway is reachable through nginx and refuses anonymous calls
         run: |
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/gateway/v1/whoami)" = 401
+      - name: Live gateway decisions, verified by the independent execution counter
+        env:
+          E2E_EMAIL: e2e@ci.agentguard.local
+          GATEWAY_CHECK_STATE: ${{ runner.temp }}/gateway-check.json
+        run: |
+          lab() {
+            docker compose exec -T -e LAB="$(grep '^TOOL_LAB_TOKEN=' .env | cut -d= -f2-)" api \
+              python -c "import os, httpx; c = httpx.Client(base_url='http://tool-services:8000', trust_env=False); r = c.request('$1', '/lab/$2', headers={'Authorization': 'Bearer ' + os.environ['LAB']}); print(r.text)"
+          }
+          lab POST reset > /dev/null
+          python3 scripts/gateway_check.py setup
+          python3 scripts/gateway_check.py decisions
+          docker compose stop opa
+          python3 scripts/gateway_check.py outage
+          docker compose start opa
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8080/api/readyz && break; sleep 2; done
+          counts=$(lab GET executions)
+          echo "$counts"
+          # Exactly one tool ran: the single allowed lookup. Denials, approvals and the
+          # outage never reached a tool.
+          python3 -c "import json, sys; d = json.loads(sys.argv[1]); assert d['executed'] == {'customer_lookup:acme': 1}, d" "$counts"
       - name: Tool services enforce per-tool tokens and tenant scoping (live)
         run: |
           token() { grep "^$1=" .env | cut -d= -f2-; }

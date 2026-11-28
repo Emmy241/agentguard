@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,10 +9,16 @@ from fastapi.testclient import TestClient
 from app.config import Settings
 from app.db import Database
 from app.main import create_app
+from app.pdp import reference
 
 # Random-looking test value; never used outside tests.
 TEST_SECRET = "t3st-Q8vZ1mK4pR7xW2nB5yL9dF6hJ0cS3gA"  # gitleaks:allow - fake test-only key
 TEST_DB_URL = "postgresql+psycopg://agentguard:pw@127.0.0.1:1/agentguard"
+# Fake, test-only tool tokens (distinct, 32+ chars). Tool-services tests use their own.
+TEST_TOOL_TOKENS = {
+    f"tool_token_{tool}": f"test-{tool}-token-".ljust(40, "x")
+    for tool in ("customer_lookup", "document_search", "email_send", "ticket_create")
+}
 
 
 def make_settings(**overrides: object) -> Settings:
@@ -21,6 +28,8 @@ def make_settings(**overrides: object) -> Settings:
         "secret_key": TEST_SECRET,
         "session_cookie_secure": False,
         "opa_url": "http://127.0.0.1:1",
+        "tool_services_url": "http://127.0.0.1:1",
+        **TEST_TOOL_TOKENS,
     }
     values.update(overrides)
     return Settings(**values)  # type: ignore[arg-type]
@@ -41,14 +50,23 @@ class FakeDatabase(Database):
 
 
 class FakePdp:
-    """Policy decision point stand-in whose health can be toggled."""
+    """Policy decision point stand-in. Decisions come from the reference evaluator (the
+    same semantics as the Rego policy); ``healthy = False`` simulates an outage. Gateway
+    integration tests use real OPA instead (tests/integration/conftest.py)."""
 
     def __init__(self, healthy: bool = True) -> None:
         self.healthy = healthy
+        self.inputs: list[dict[str, Any]] = []
 
     def health(self) -> None:
         if not self.healthy:
             raise ConnectionError("opa down at http://opa:8181 token=hunter2")
+
+    def evaluate(self, policy_input: dict[str, Any]) -> Any:
+        self.inputs.append(policy_input)
+        if not self.healthy:
+            raise ConnectionError("opa down")
+        return {"result": reference.evaluate(policy_input)}
 
     def close(self) -> None:
         pass

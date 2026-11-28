@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from app.config import AppEnv, ConfigError, load_settings
-from tests.conftest import TEST_DB_URL, TEST_SECRET
+from tests.conftest import TEST_DB_URL, TEST_SECRET, TEST_TOOL_TOKENS
 
 
 @pytest.fixture
@@ -13,6 +13,8 @@ def env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
             monkeypatch.delenv(key)
     monkeypatch.setenv("AGENTGUARD_DATABASE_URL", TEST_DB_URL)
     monkeypatch.setenv("AGENTGUARD_SECRET_KEY", TEST_SECRET)
+    for key, value in TEST_TOOL_TOKENS.items():
+        monkeypatch.setenv(key.upper(), value)  # TOOL_TOKEN_* (shared with tool-services)
     return monkeypatch
 
 
@@ -120,3 +122,18 @@ def test_settings_repr_hides_secrets(env: pytest.MonkeyPatch) -> None:
     text = repr(load_settings())
     assert TEST_SECRET not in text
     assert "pw@" not in text
+
+
+def test_tool_tokens_are_required_distinct_and_hidden(env: pytest.MonkeyPatch) -> None:
+    settings = load_settings()
+    assert settings.tool_token("email_send") == TEST_TOOL_TOKENS["tool_token_email_send"]
+    assert TEST_TOOL_TOKENS["tool_token_email_send"] not in repr(settings)
+    env.delenv("TOOL_TOKEN_EMAIL_SEND")
+    with pytest.raises(ConfigError, match=r"(?i)tool_token_email_send"):
+        load_settings()
+
+
+def test_tool_tokens_must_differ(env: pytest.MonkeyPatch) -> None:
+    env.setenv("TOOL_TOKEN_EMAIL_SEND", TEST_TOOL_TOKENS["tool_token_customer_lookup"])
+    with pytest.raises(ConfigError, match="distinct"):
+        load_settings()

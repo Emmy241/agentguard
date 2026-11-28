@@ -12,6 +12,8 @@ from pydantic import (
     ConfigDict,
     Field,
     StrictBool,
+    StrictInt,
+    StrictStr,
     StringConstraints,
     field_validator,
     model_validator,
@@ -319,3 +321,114 @@ class AdapterOut(BaseModel):
     base_scope: str
     max_timeout_ms: int
     default_schema: dict[str, Any]
+
+
+# --- policies (M4) -----------------------------------------------------------------------
+
+ATTRIBUTE_PATTERN = (
+    r"^(agent\.environment|agent\.labels|tool\.risk_tier|tool\.action|derived\.recipient_domain"
+    r"|resource\.attributes\.[a-z][a-z0-9_]{0,31}|args\.[a-z][a-z0-9_]{0,31})$"
+)
+Scalar = StrictStr | StrictInt
+ToolSelector = Annotated[
+    str, StringConstraints(pattern=r"^(\*|[a-z][a-z0-9_]{0,30}(\.[a-z][a-z0-9_]{0,30}){1,2})$")
+]
+
+
+class PolicyCondition(StrictModel):
+    attr: Annotated[str, StringConstraints(pattern=ATTRIBUTE_PATTERN)]
+    op: Literal["eq", "neq", "in", "not_in", "lte", "gte", "contains"]
+    value: Scalar | list[Scalar]
+
+    @model_validator(mode="after")
+    def _value_matches_op(self) -> PolicyCondition:
+        if self.op in ("in", "not_in"):
+            if not isinstance(self.value, list) or not 1 <= len(self.value) <= 50:
+                raise ValueError(f"'{self.op}' needs a list of 1-50 values")
+        elif isinstance(self.value, list):
+            raise ValueError(f"'{self.op}' needs a single value")
+        if self.op in ("lte", "gte") and not isinstance(self.value, int):
+            raise ValueError(f"'{self.op}' needs an integer")
+        return self
+
+
+class PolicyAgents(StrictModel):
+    names: list[AgentName] = Field(default_factory=list, max_length=50)
+    labels: list[Label] = Field(default_factory=list, max_length=50)
+
+
+class PolicyRule(StrictModel):
+    id: Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]{0,62}$")]
+    description: Annotated[str, StringConstraints(max_length=200)] = ""
+    effect: Literal["allow", "require_approval", "deny"]
+    tools: list[ToolSelector] = Field(min_length=1, max_length=50)
+    agents: PolicyAgents | None = None
+    conditions: list[PolicyCondition] = Field(default_factory=list, max_length=10)
+
+
+class PolicyDocument(StrictModel):
+    rules: list[PolicyRule] = Field(max_length=100)
+
+    @model_validator(mode="after")
+    def _unique_ids(self) -> PolicyDocument:
+        ids = [r.id for r in self.rules]
+        if len(set(ids)) != len(ids):
+            raise ValueError("rule ids must be unique")
+        return self
+
+    def normalised(self) -> dict[str, Any]:
+        return self.model_dump(mode="json", exclude_none=True)
+
+
+class PolicyCreate(StrictModel):
+    document: PolicyDocument
+    note: ChangeNote = ""
+
+
+class PolicyVersionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    version: int
+    status: Literal["draft", "active", "retired"]
+    document: dict[str, Any]
+    sha256: str
+    note: str
+    created_at: datetime
+    activated_at: datetime | None
+
+
+class SimulationRequest(StrictModel):
+    agent: AgentName
+    tool: Annotated[str, StringConstraints(max_length=64)]
+    arguments: dict[str, Any] = Field(default_factory=dict, max_length=50)
+
+
+class SimulateBody(StrictModel):
+    requests: list[SimulationRequest] = Field(min_length=1, max_length=50)
+
+
+class SimulatedDecision(BaseModel):
+    effect: str
+    reasons: list[str]
+    matched_rules: list[str]
+
+
+class SimulationRow(BaseModel):
+    agent: str
+    tool: str
+    active: SimulatedDecision | None
+    draft: SimulatedDecision
+    changed: bool
+
+
+class ActivateBody(StrictModel):
+    confirm: Annotated[str, StringConstraints(max_length=20)]
+
+
+# --- gateway (M4) ------------------------------------------------------------------------
+
+
+class InvokeRequest(StrictModel):
+    tool: Annotated[str, StringConstraints(max_length=64)]
+    arguments: dict[str, Any] = Field(default_factory=dict, max_length=50)
+    approval_id: uuid.UUID | None = None

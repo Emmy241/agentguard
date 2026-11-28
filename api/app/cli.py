@@ -2,6 +2,7 @@
 
     python -m app.cli create-user --email you@example.local --name "Your Name"
     python -m app.cli create-tenant --name "Acme" --slug acme --admin-email you@example.local
+    python -m app.cli add-member --tenant acme --email you@example.local --role admin
     python -m app.cli seed-demo
     python -m app.cli provision-app-role     # run as the database owner (compose `migrate`)
 
@@ -21,11 +22,12 @@ import sys
 from sqlalchemy import select
 from sqlalchemy.orm import Session as DbSession
 
+from app import audit
 from app.config import load_settings
 from app.db import Database
 from app.db_roles import RoleConfigError, provision_app_role
 from app.demo import seed as demo_seed
-from app.models import Tenant, TenantRole, User
+from app.models import ActorType, Tenant, TenantMember, TenantRole, User
 from app.security.passwords import PasswordPolicyError
 from app.services import auth as auth_service
 from app.services import tenants as tenant_service
@@ -89,6 +91,43 @@ def create_tenant_cmd(db: DbSession, name: str, slug: str, admin_email: str) -> 
     return 0
 
 
+def add_member_cmd(db: DbSession, slug: str, email: str, role: str) -> int:
+    tenant = db.scalar(select(Tenant).where(Tenant.slug == slug))
+    user = auth_service.find_user_by_email(db, email)
+    if tenant is None or user is None or not user.is_active:
+        print("Could not add member: unknown tenant or no active user", file=sys.stderr)
+        return 1
+    try:
+        tenant_role = TenantRole(role)
+    except ValueError:
+        print(
+            f"Could not add member: role must be one of {[r.value for r in TenantRole]}",
+            file=sys.stderr,
+        )
+        return 1
+    existing = db.scalar(
+        select(TenantMember).where(
+            TenantMember.tenant_id == tenant.id, TenantMember.user_id == user.id
+        )
+    )
+    if existing is not None:
+        print(f"{email} is already a member of {slug} ({existing.role.value})")
+        return 0
+    db.add(TenantMember(tenant_id=tenant.id, user_id=user.id, role=tenant_role))
+    audit.record(
+        db,
+        action="member.add",
+        actor_type=ActorType.SYSTEM,
+        tenant_id=tenant.id,
+        resource_type="user",
+        resource_id=user.id,
+        details={"role": tenant_role.value, "via": "operator-cli"},
+    )
+    db.commit()
+    print(f"Added {email} to {slug} as {tenant_role.value}")
+    return 0
+
+
 def seed_demo_cmd(db: DbSession) -> int:
     """Idempotent. Creates synthetic users (passwords printed once) and two tenants."""
     created: dict[str, User] = {}
@@ -124,7 +163,11 @@ def seed_demo_cmd(db: DbSession) -> int:
                 continue
         resources = demo_seed.seed_resources(db, tenant)
         tools = demo_seed.seed_tools(db, tenant, created[admin_email])
-        print(f"  {slug}: {resources} new resources, {tools} new tools")
+        policy = demo_seed.seed_policy(db, tenant, created[admin_email])
+        print(
+            f"  {slug}: {resources} new resources, {tools} new tools"
+            + (", demo policy v1 activated" if policy else "")
+        )
     print("Carol (Globex) cannot see Acme, and no Acme member can see Globex.")
     return 0
 
@@ -151,6 +194,10 @@ def main(argv: list[str] | None = None) -> int:
     ct.add_argument("--name", required=True)
     ct.add_argument("--slug", required=True)
     ct.add_argument("--admin-email", required=True)
+    am = sub.add_parser("add-member", help="add an existing user to a tenant")
+    am.add_argument("--tenant", required=True)
+    am.add_argument("--email", required=True)
+    am.add_argument("--role", required=True)
     sub.add_parser("seed-demo", help="create synthetic demo accounts and tenants")
     sub.add_parser(
         "provision-app-role",
@@ -167,6 +214,8 @@ def main(argv: list[str] | None = None) -> int:
                 return create_user_cmd(db, args.email, args.name)
             if args.command == "create-tenant":
                 return create_tenant_cmd(db, args.name, args.slug, args.admin_email)
+            if args.command == "add-member":
+                return add_member_cmd(db, args.tenant, args.email, args.role)
             return seed_demo_cmd(db)
     finally:
         database.dispose()

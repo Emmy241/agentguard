@@ -158,3 +158,5 @@ MembersManager = Annotated[TenantAccess, Depends(require_tenant(Permission.MEMBE
 AuditReader = Annotated[TenantAccess, Depends(require_tenant(Permission.AUDIT_READ))]
 AgentsManager = Annotated[TenantAccess, Depends(require_tenant(Permission.AGENTS_MANAGE))]
 ToolsManager = Annotated[TenantAccess, Depends(require_tenant(Permission.TOOLS_MANAGE))]
+PolicyEditor = Annotated[TenantAccess, Depends(require_tenant(Permission.POLICIES_EDIT))]
+PolicyActivator = Annotated[TenantAccess, Depends(require_tenant(Permission.POLICIES_ACTIVATE))]

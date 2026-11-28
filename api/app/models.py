@@ -294,6 +294,49 @@ class Resource(Base):
     __table_args__ = (UniqueConstraint("type", "external_id", name="uq_resources_type_external"),)
 
 
+class PolicyStatus(StrEnum):
+    DRAFT = "draft"
+    ACTIVE = "active"
+    RETIRED = "retired"
+
+
+class PolicyVersion(Base):
+    """A tenant's policy rules. Documents never change after creation; only ``status`` moves
+    draft -> active -> retired. At most one active version per tenant (partial unique index).
+    """
+
+    __tablename__ = "policy_versions"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    version: Mapped[int] = mapped_column(nullable=False)
+    document: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[PolicyStatus] = mapped_column(
+        _enum(PolicyStatus, "policy_status"), nullable=False, default=PolicyStatus.DRAFT
+    )
+    note: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    created_by: Mapped[uuid.UUID | None] = mapped_column()
+    created_at: Mapped[datetime] = _created_at()
+    activated_by: Mapped[uuid.UUID | None] = mapped_column()
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (UniqueConstraint("tenant_id", "version", name="uq_policy_versions_number"),)
+
+
+class RateCounter(Base):
+    """Fixed one-minute windows per (agent, tool), incremented atomically by UPSERT."""
+
+    __tablename__ = "rate_counters"
+
+    agent_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    tool_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    window_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    count: Mapped[int] = mapped_column(nullable=False)
+
+
 class ActorType(StrEnum):
     USER = "user"
     AGENT = "agent"
@@ -308,8 +351,7 @@ class AuditOutcome(StrEnum):
 
 class AuditEvent(Base):
     """Append-only (database triggers + least-privilege role). No foreign keys, so history
-    outlives the users, tenants and agents it mentions. Gateway decision columns (tool,
-    decision, reason, policy version, params hash) join in M4."""
+    outlives the users, tenants and agents it mentions."""
 
     __tablename__ = "audit_events"
 
@@ -326,3 +368,13 @@ class AuditEvent(Base):
     resource_id: Mapped[str | None] = mapped_column(String(64))
     correlation_id: Mapped[str | None] = mapped_column(String(64))
     details: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    # Gateway decisions (M4). Hashes only, never argument values or tool output.
+    tool_id: Mapped[uuid.UUID | None] = mapped_column()
+    tool_version_id: Mapped[uuid.UUID | None] = mapped_column()
+    decision: Mapped[str | None] = mapped_column(String(24))
+    reason_code: Mapped[str | None] = mapped_column(String(48))
+    policy_version_id: Mapped[uuid.UUID | None] = mapped_column()
+    policy_sha256: Mapped[str | None] = mapped_column(String(64))
+    bundle_version: Mapped[str | None] = mapped_column(String(32))
+    params_sha256: Mapped[str | None] = mapped_column(String(64))
+    latency_ms: Mapped[int | None] = mapped_column()

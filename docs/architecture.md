@@ -38,6 +38,23 @@ Validation errors echo field locations and never the submitted input. Logs pass 
 
 A tool is a tenant-scoped name bound to one adapter from the closed catalogue in `api/app/adapters/catalog.py`. The adapter fixes four things: the resource argument the gateway checks, the fields that may be forwarded, a minimum risk tier and base scope, and a timeout ceiling. The tool's input schema is validated as untrusted metadata (`api/app/domain/tool_schema.py`) and stored normalised with a SHA-256. Every change inserts a new row in `tool_versions`. That table is immutable twice over: a trigger blocks edits, and the runtime role can only `SELECT` and `INSERT` it. Approvals in M5 bind to a version ID.
 
+## Gateway pipeline (M4)
+
+`POST /gateway/v1/invoke` is handled by `app/services/gateway.py`, the only module allowed to import the tool client. The steps, in order:
+
+1. **Identity:** resolved from the agent key.
+2. **Tool:** looked up by name in the agent's tenant (`unknown_tool` otherwise).
+3. **Arguments:** validated strictly against the current tool version (`schema_violation`).
+4. **Resource:** resolved in the directory. Unknown and other-tenant resources look identical.
+5. **Decision:** OPA decides from server-side input only, through `decide()`, which never raises and turns any problem into `policy_unavailable`.
+6. **Approval:** a `require_approval` decision returns 202 and nothing runs.
+7. **Audit:** the decision row is committed. If that fails the response is 503 and nothing runs.
+8. **Rate limit:** an atomic UPSERT counter (429 when exceeded).
+9. **Execution:** the per-tool token, the tenant header from the identity, a timeout, a response cap and no redirects.
+10. **Outcome audit:** latency, size and SHA-256, never the payload.
+
+Every audit row records the actor, tool version, resource, decision, reason, policy version and hash, bundle version, params hash and correlation ID.
+
 ## Readiness
 
 `/api/healthz` is liveness only. `/api/readyz` checks both PostgreSQL and OPA (`GET /health`), each with a short timeout, and returns 503 naming the failed dependency but no error details. A missing PDP makes the service not ready, because from M4 every gateway call would be denied.

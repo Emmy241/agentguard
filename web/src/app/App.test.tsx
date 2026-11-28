@@ -170,7 +170,8 @@ describe("shell", () => {
     expect(nav.getByRole("link", { name: "Settings" })).toBeInTheDocument();
     expect(nav.getByRole("link", { name: "Agents" })).toBeInTheDocument();
     expect(nav.getByRole("link", { name: "Tools" })).toBeInTheDocument();
-    for (const label of ["Policies", "Approvals", "Activity", "Test Lab"]) {
+    expect(nav.getByRole("link", { name: "Policies" })).toBeInTheDocument();
+    for (const label of ["Approvals", "Activity", "Test Lab"]) {
       expect(nav.getByText(label).closest("[aria-disabled]")).not.toBeNull();
     }
     expect(await screen.findAllByText("Available")).toHaveLength(2);
@@ -191,7 +192,7 @@ describe("shell", () => {
       body: { status: "unavailable", checks: { database: "ok", policy_engine: "fail" } },
     });
     renderAt("/");
-    expect(await screen.findByText(/Every gateway call will be denied/)).toBeInTheDocument();
+    expect(await screen.findByText(/Every gateway call is being denied/)).toBeInTheDocument();
   });
 
   it("signs out and sends the CSRF token", async () => {

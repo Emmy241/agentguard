@@ -163,3 +163,38 @@ test("register a tool, version it, reject unsafe metadata, disable it", async ({
   await page.getByRole("dialog").getByRole("button", { name: "Disable tool" }).click();
   await expect(page.getByRole("button", { name: "Enable" })).toBeVisible();
 });
+
+test("draft a policy, simulate it, then activate it with the typed version", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel(/Email/).fill(EMAIL);
+  await page.getByLabel(/Password/).fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByLabel("Tenant").selectOption({ label: "CI tenant" });
+  await page.getByRole("link", { name: "Policies" }).click();
+  await expect(page.getByRole("heading", { name: "Policies" })).toBeVisible();
+
+  const draft = page.getByRole("form", { name: "New draft" });
+  await draft.getByLabel(/Policy document/).fill(
+    JSON.stringify({
+      rules: [{ id: "e2e-reads", effect: "allow", tools: ["*"], agents: { labels: ["e2e"] } }],
+    }),
+  );
+  await draft.getByLabel("Note").fill("e2e draft");
+  await draft.getByRole("button", { name: "Save draft" }).click();
+
+  const version = page.getByRole("region", { name: /^Version \d+$/ });
+  await expect(version).toContainText("e2e draft");
+  const heading = (await version.getByRole("heading").first().textContent()) ?? "";
+  const number = heading.replace(/\D/g, "");
+
+  const simulate = version.getByRole("form", { name: "Simulate" });
+  await simulate.getByRole("button", { name: "Run simulation" }).click();
+  await expect(simulate.getByRole("table", { name: "Simulation results" })).toBeVisible();
+
+  await version.getByRole("button", { name: `Activate v${number}…` }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: "Activate" })).toBeDisabled();
+  await dialog.getByLabel(`Type v${number} to confirm`).fill(`v${number}`);
+  await dialog.getByRole("button", { name: "Activate" }).click();
+  await expect(page.getByRole("region", { name: `Version ${number}` })).toContainText("Active");
+});

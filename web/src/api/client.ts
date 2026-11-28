@@ -260,6 +260,31 @@ export function toolProblems(data: unknown): string[] {
   return [];
 }
 
+export interface PolicyVersion {
+  id: string;
+  version: number;
+  status: "draft" | "active" | "retired";
+  document: { rules: Record<string, unknown>[] };
+  sha256: string;
+  note: string;
+  created_at: string;
+  activated_at: string | null;
+}
+
+export interface SimulatedDecision {
+  effect: "allow" | "deny" | "require_approval";
+  reasons: string[];
+  matched_rules: string[];
+}
+
+export interface SimulationRow {
+  agent: string;
+  tool: string;
+  active: SimulatedDecision | null;
+  draft: SimulatedDecision;
+  changed: boolean;
+}
+
 export interface Readiness {
   status: "ready" | "unavailable";
   checks: Record<string, "ok" | "fail">;

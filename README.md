@@ -11,7 +11,9 @@ AgentGuard is a security gateway for tool-using AI agents. Agents never call too
 
 The security claim never depends on the model behaving well. The test lab drives the gateway with an agent that obeys every instruction injected into the content it reads.
 
-> **Status: M3 (tool registry).** Tools are registered from a fixed four-adapter catalogue (no shell, URL or code tools). Every schema is validated as untrusted metadata, versions are immutable, and risk floors and base scopes can't be lowered. Mock tool services need a separate token per tool, re-check the tenant, and keep their own execution counter.
+> **Status: M4 (policy decisions and the execution gateway).** `POST /gateway/v1/invoke` runs the full pipeline: identity, a tool in the agent's tenant, a strict argument schema, server-side resource resolution, an OPA decision that fails closed, the approval floor, an audit record before execution, the rate limit, then execution with a scoped token and a timeout. Tenant policies have a closed rule language, immutable versions, a dry-run simulator and audited activation. Rego and a Python oracle must agree on a 66-case corpus.
+>
+> **Earlier, M3 (tool registry).** Tools are registered from a fixed four-adapter catalogue (no shell, URL or code tools). Every schema is validated as untrusted metadata, versions are immutable, and risk floors and base scopes can't be lowered. Mock tool services need a separate token per tool, re-check the tenant, and keep their own execution counter.
 >
 > **Earlier, M2 (agent identity).** Agents are registered per tenant and get hashed, show-once credentials with rotation and expiry. Suspend and revoke use a dry run plus typed confirmation, and the gateway resolves every call to an agent identity with no caching. This builds on M0–M1: tenants, roles, the audit trail, the locked-down policy engine and the least-privilege database role. Tools, policies and approvals arrive in M3–M7 ([PLAN.md](PLAN.md)). All data is synthetic.
 
@@ -49,7 +51,14 @@ docker compose run --rm api python -m app.cli create-user --email you@example.lo
 docker compose run --rm api python -m app.cli create-tenant --name "My org" --slug my-org --admin-email you@example.local
 ```
 
-Open <http://127.0.0.1:8080> and sign in. If OPA is stopped, readiness reports `policy_engine: fail` and returns 503. From M4 onward every gateway call is denied while it's down (fail closed).
+Open <http://127.0.0.1:8080> and sign in. To drive the gateway as an agent, register an agent, issue it a key, and use `examples/agent_client.py`:
+
+```bash
+export AGENTGUARD_URL=http://127.0.0.1:8080 AGENTGUARD_KEY=agk_...   # shown once when issued
+python examples/agent_client.py invoke customer.lookup '{"customer_id": "c-1001"}'
+```
+
+After changing `policy/*.rego`, run `docker compose restart opa`. If OPA is stopped, readiness reports `policy_engine: fail` and returns 503. From M4 onward every gateway call is denied while it's down (fail closed).
 
 ## Development
 

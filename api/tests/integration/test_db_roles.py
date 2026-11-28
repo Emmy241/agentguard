@@ -98,6 +98,9 @@ def _probe_audit_row(conn: Connection) -> None:
         "DELETE FROM tool_versions",
         "TRUNCATE tool_versions",
         "ALTER TABLE tool_versions DISABLE TRIGGER ALL",
+        "DELETE FROM policy_versions",
+        "ALTER TABLE policy_versions DISABLE TRIGGER ALL",
+        "TRUNCATE rate_counters",
     ],
 )
 def test_runtime_role_cannot_tamper_with_audit(app_engine: Engine, statement: str) -> None:
