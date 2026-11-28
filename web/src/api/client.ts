@@ -101,6 +101,51 @@ export function apiGet<T>(path: `/api/${string}`, signal?: AbortSignal): Promise
 
 // --- API types (mirror app/schemas.py) ---------------------------------------------------
 
+export type TenantRole = "viewer" | "operator" | "approver" | "admin";
+
+export interface User {
+  id: string;
+  email: string;
+  display_name: string;
+}
+
+export interface SessionInfo {
+  user: User;
+  csrf_token: string;
+  expires_at: string;
+}
+
+export interface Tenant {
+  id: string;
+  name: string;
+  slug: string;
+  is_demo: boolean;
+  created_at: string;
+  my_role: TenantRole;
+  my_permissions: string[];
+}
+
+export interface Member {
+  user_id: string;
+  email: string;
+  display_name: string;
+  role: TenantRole;
+  added_at: string;
+}
+
+export interface AuditEvent {
+  id: string;
+  occurred_at: string;
+  actor_type: "user" | "agent" | "system";
+  actor_id: string | null;
+  action: string;
+  outcome: "success" | "denied" | "failure";
+  resource_type: string | null;
+  resource_id: string | null;
+  correlation_id: string | null;
+  details: Record<string, unknown>;
+}
+
 export interface Readiness {
   status: "ready" | "unavailable";
   checks: Record<string, "ok" | "fail">;

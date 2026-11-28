@@ -1,6 +1,6 @@
 # AgentGuard — Architecture & Implementation Plan
 
-Status: **Plan accepted 2026-11-28 (all §5 recommendations). M0 in progress.**
+Status: **Plan accepted 2026-11-28 (all §5 recommendations). M0 merged; M1 complete locally (CI pending PR).**
 Scope: MVP only, as defined in `SPEC.md`. Roadmap weeks 4–6.
 Rule: build and test one milestone at a time. A milestone is done only when its exit tests pass and its report is written (files changed, behaviour, tests run, results, known gaps, next task).
 Carry-over: reuse the conventions APIShield v1.0 proved: modular monolith, cookie sessions plus CSRF, 404 for non-members, append-only audit, a least-privilege DB role, redaction, the authz matrix, a lab with an independent counter, and the same CI scanners.

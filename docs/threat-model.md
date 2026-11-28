@@ -1,6 +1,6 @@
 # Threat model
 
-Version 0.1 (M0). It is updated each milestone, and every threat ends up either **Implemented** with a named test or listed in [limitations.md](limitations.md).
+Version 0.2 (M1). It is updated each milestone, and every threat ends up either **Implemented** with a named test or listed in [limitations.md](limitations.md).
 
 ## Scope and trust boundaries
 
@@ -31,12 +31,14 @@ Status shows when each control lands. ✅ means implemented and tested.
 | T8 | **Policy engine failure treated as allow** | Fail closed on any error, timeout, non-200 response or malformed result. Readiness reports the PDP. | Readiness ✅ (M0: `test_readyz_503_when_policy_engine_down`, `test_readyz_fails_closed_when_opa_unreachable`, CI stops `opa`); gateway M4 |
 | T9 | **Runtime policy tampering through OPA's REST API** | OPA holds no data; `system_authz.rego` allows only decision and health calls; policy mounted read-only | ✅ M0 (`agentguard_test.rego`, CI "OPA API is locked down") |
 | T10 | Malicious tool metadata (ReDoS, schema bombs, remote `$ref`) | Schema subset validator with size, depth and pattern limits | M3 |
-| T11 | Audit tampering | Append-only triggers plus a runtime role limited to INSERT/SELECT on audit | Role ✅ M0 (`test_db_roles.py`); audit table M1 |
+| T11 | Audit tampering | Append-only triggers plus a runtime role limited to INSERT/SELECT on audit | ✅ M1 (`test_audit.py::test_audit_table_is_append_only_even_for_owner`, `test_db_roles.py::test_runtime_role_cannot_tamper_with_audit`, CI least-privilege step) |
 | T12 | **Database privilege escalation from a compromised API** | Separate owner and runtime roles; runtime role has no DDL, owns nothing, NOINHERIT, no CREATE on the schema | ✅ M0 (`test_runtime_role_cannot_change_schema_or_escalate`, CI least-privilege step) |
 | T13 | **Secrets leak through logs or errors** | Central redactor; config errors name variables, never values; generic 500s; readiness hides error details | ✅ M0 (`test_redaction.py`, `test_config.py`, `test_middleware.py`, CI log grep) |
 | T14 | **Lateral movement or exfiltration between containers** | `pdp` and `tools` are internal networks; `web` can't reach `opa` or `tool-services`; tool services get no `.env` | ✅ M0 (CI "Network isolation") |
-| T15 | Session attacks, CSRF, XSS on the control plane | HttpOnly SameSite=Strict cookies, HMAC CSRF, Origin allowlist, CSP, no `dangerouslySetInnerHTML` | CSP ✅ M0; sessions M1 |
+| T15 | Session attacks, CSRF, XSS on the control plane | HttpOnly SameSite=Strict cookies (Path=/api), session token stored hashed, rotation on login, idle and absolute expiry, HMAC CSRF bound to the session, Origin allowlist, Argon2id, login rate limit per account and per IP, CSP, no `dangerouslySetInnerHTML` | ✅ M1 (`test_auth.py`, `test_security_primitives.py`, Playwright) |
 | T16 | Excessive tool calls | Per-(agent, tool) rate limits, per-tool timeouts, response size caps | M4 |
+| T18 | **Cross-tenant access by humans** | Tenant resolved from server-side membership only; non-members get 404 identical to a missing tenant; permissions per role, checked on every route; no API route creates tenants | ✅ M1 (`test_authz_matrix.py`: 6 routes × 7 caller types, no existence oracle, no mutation on denial, every route covered; guard mutation-tested) |
+| T19 | **Privilege escalation through the UI or request bodies** | Request models forbid unknown fields; role changes admin-only; last admin cannot be demoted or removed (row-locked); operator and approver are separate capability sets | ✅ M1 (`test_tenants.py`, `test_security_primitives.py`) |
 | T17 | **Supply-chain compromise of CI or images** | Actions pinned to SHAs, images to digests, lockfiles, Dependabot, OSV and Trivy | ✅ M0 (CI) |
 
 ## Assumptions

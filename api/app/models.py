@@ -1,10 +1,179 @@
 """ORM models. Imported by migrations/env.py so every table registers on Base.metadata.
 
-M0 has no domain tables; tenants, users and the audit trail arrive in M1.
+Every tenant-owned table carries ``tenant_id``. Humans reach a tenant only through
+``tenant_members``; agents (M2) only through their credential. Nothing a client sends can
+select a tenant or grant a role.
 """
 
 from __future__ import annotations
 
+import uuid
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    String,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.db import Base
 
-__all__ = ["Base"]
+
+class Permission(StrEnum):
+    """What a tenant member may do. Checked server-side on every protected route."""
+
+    TENANT_READ = "tenant.read"
+    MEMBERS_MANAGE = "members.manage"
+    AUDIT_READ = "audit.read"
+    AGENTS_MANAGE = "agents.manage"  # M2
+    TOOLS_MANAGE = "tools.manage"  # M3
+    POLICIES_EDIT = "policies.edit"  # M4: drafts and simulation
+    POLICIES_ACTIVATE = "policies.activate"  # M4
+    APPROVALS_DECIDE = "approvals.decide"  # M5
+    LAB_RUN = "lab.run"  # M6
+
+
+class TenantRole(StrEnum):
+    VIEWER = "viewer"
+    OPERATOR = "operator"
+    APPROVER = "approver"
+    ADMIN = "admin"
+
+    def can(self, permission: Permission) -> bool:
+        return permission in ROLE_PERMISSIONS[self]
+
+
+# Roles are capability sets, not a ladder: operators build agents, tools and policy drafts;
+# approvers decide approvals. Keeping them apart is a separation-of-duties control.
+ROLE_PERMISSIONS: dict[TenantRole, frozenset[Permission]] = {
+    TenantRole.VIEWER: frozenset({Permission.TENANT_READ}),
+    TenantRole.OPERATOR: frozenset(
+        {
+            Permission.TENANT_READ,
+            Permission.AGENTS_MANAGE,
+            Permission.TOOLS_MANAGE,
+            Permission.POLICIES_EDIT,
+            Permission.LAB_RUN,
+        }
+    ),
+    TenantRole.APPROVER: frozenset({Permission.TENANT_READ, Permission.APPROVALS_DECIDE}),
+    TenantRole.ADMIN: frozenset(Permission),
+}
+
+
+def _uuid_pk() -> Mapped[uuid.UUID]:
+    return mapped_column(primary_key=True, default=uuid.uuid4)
+
+
+def _created_at() -> Mapped[datetime]:
+    return mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+def _enum(cls: type[StrEnum], name: str) -> Enum:
+    return Enum(cls, name=name, values_callable=lambda e: [m.value for m in e])
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    email: Mapped[str] = mapped_column(String(254), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_active: Mapped[bool] = mapped_column(default=True, server_default=text("true"))
+    created_at: Mapped[datetime] = _created_at()
+
+    __table_args__ = (Index("uq_users_email_lower", func.lower(email), unique=True),)
+
+    def __repr__(self) -> str:  # never include password_hash
+        return f"User(id={self.id}, email={self.email!r})"
+
+
+class Session(Base):
+    """Server-side session. Only the SHA-256 of the session token is stored."""
+
+    __tablename__ = "sessions"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = _created_at()
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    user: Mapped[User] = relationship(lazy="joined")
+
+
+class Tenant(Base):
+    """An organisation. Created by the operator CLI only; there is no self-service."""
+
+    __tablename__ = "tenants"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    slug: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
+    is_demo: Mapped[bool] = mapped_column(default=False, server_default=text("false"))
+    created_at: Mapped[datetime] = _created_at()
+
+
+class TenantMember(Base):
+    __tablename__ = "tenant_members"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    role: Mapped[TenantRole] = mapped_column(_enum(TenantRole, "tenant_role"), nullable=False)
+    created_at: Mapped[datetime] = _created_at()
+
+    user: Mapped[User] = relationship(lazy="joined")
+
+    __table_args__ = (UniqueConstraint("tenant_id", "user_id", name="uq_tenant_members_pair"),)
+
+
+class ActorType(StrEnum):
+    USER = "user"
+    AGENT = "agent"
+    SYSTEM = "system"
+
+
+class AuditOutcome(StrEnum):
+    SUCCESS = "success"
+    DENIED = "denied"
+    FAILURE = "failure"
+
+
+class AuditEvent(Base):
+    """Append-only (database triggers + least-privilege role). No foreign keys, so history
+    outlives the users, tenants and agents it mentions. Gateway decision columns (tool,
+    decision, reason, policy version, params hash) join in M4."""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    occurred_at: Mapped[datetime] = _created_at()
+    actor_type: Mapped[ActorType] = mapped_column(_enum(ActorType, "actor_type"), nullable=False)
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    tenant_id: Mapped[uuid.UUID | None] = mapped_column(index=True)
+    action: Mapped[str] = mapped_column(String(64), nullable=False)
+    outcome: Mapped[AuditOutcome] = mapped_column(
+        _enum(AuditOutcome, "audit_outcome"), nullable=False
+    )
+    resource_type: Mapped[str | None] = mapped_column(String(64))
+    resource_id: Mapped[str | None] = mapped_column(String(64))
+    correlation_id: Mapped[str | None] = mapped_column(String(64))
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)

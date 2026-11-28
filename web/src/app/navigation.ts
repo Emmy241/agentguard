@@ -1,17 +1,17 @@
 /** Navigation from SPEC.md. `milestone` marks sections not built yet; they render disabled. */
 export interface NavItem {
-  id: string;
   label: string;
+  to?: string;
   milestone?: string;
 }
 
 export const NAV_ITEMS: readonly NavItem[] = [
-  { id: "overview", label: "Overview" },
-  { id: "agents", label: "Agents", milestone: "M2" },
-  { id: "tools", label: "Tools", milestone: "M3" },
-  { id: "policies", label: "Policies", milestone: "M4" },
-  { id: "approvals", label: "Approvals", milestone: "M5" },
-  { id: "activity", label: "Activity", milestone: "M6" },
-  { id: "test-lab", label: "Test Lab", milestone: "M6" },
-  { id: "settings", label: "Settings", milestone: "M1" },
+  { label: "Overview", to: "/" },
+  { label: "Agents", milestone: "M2" },
+  { label: "Tools", milestone: "M3" },
+  { label: "Policies", milestone: "M4" },
+  { label: "Approvals", milestone: "M5" },
+  { label: "Activity", milestone: "M6" },
+  { label: "Test Lab", milestone: "M6" },
+  { label: "Settings", to: "/settings" },
 ];

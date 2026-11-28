@@ -1,8 +1,12 @@
 # Limitations
 
-Updated every milestone. At M0:
+Updated every milestone. At M1:
 
-* **No functionality beyond the foundation yet.** There are no accounts, agents, tools, policies or gateway calls. The navigation shows those sections as "Planned" with their milestone rather than pretending they exist.
+* **Control plane only.** Accounts, tenants, memberships and the audit trail exist. Agents, tools, policies, approvals and gateway calls don't yet. The navigation shows those sections as "Planned" with their milestone rather than pretending they exist.
+* **Tenants are created by the operator CLI only.** Users can't create tenants or sign themselves up.
+* **The login rate limiter is in memory, per API process.** It resets on restart, and it assumes a single uvicorn worker, which is how the compose stack runs.
+* **Adding a member reveals whether an email has an account.** A tenant admin who adds an unknown email gets "No active user with that email". Admins are trusted to that extent, and the response is the same for unknown and deactivated accounts.
+* **No self-service password reset.** Operators re-create accounts through the CLI.
 * **The policy is deny-by-default only.** The Rego policy currently returns `deny` for every input. Invariants and tenant rules arrive in M4.
 * **Local deployment only.** There is no TLS, and it's meant for a single host. It isn't designed or tested for internet exposure or high availability.
 * **Synthetic data only.** There's no connection to real LLMs, tools or third-party services (ADR-005).

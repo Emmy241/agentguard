@@ -11,7 +11,7 @@ AgentGuard is a security gateway for tool-using AI agents. Agents never call too
 
 The security claim never depends on the model behaving well. The test lab drives the gateway with an agent that obeys every instruction injected into the content it reads.
 
-> **Status: M0 (foundation).** The stack, configuration, health checks, the locked-down policy engine, least-privilege database role and CI are in place. Agents, tools, policies and approvals arrive in M1–M7 ([PLAN.md](PLAN.md)). All data is synthetic.
+> **Status: M1 (accounts and tenants).** The control plane has sign-in, tenants with four roles, member management and an append-only audit trail. This sits on the M0 foundation: the locked-down policy engine, the least-privilege database role and CI. Agents, tools, policies and approvals arrive in M2–M7 ([PLAN.md](PLAN.md)). All data is synthetic.
 
 ## Architecture
 
@@ -38,7 +38,16 @@ curl http://127.0.0.1:8080/api/readyz
 # {"status":"ready","checks":{"database":"ok","policy_engine":"ok"}}
 ```
 
-Open <http://127.0.0.1:8080>. If OPA is stopped, readiness reports `policy_engine: fail` and returns 503. From M4 onward every gateway call is denied while it's down (fail closed).
+Create accounts. There is no self-service signup.
+
+```bash
+docker compose run --rm api python -m app.cli seed-demo   # synthetic Acme + Globex tenants; passwords printed once
+# or your own:
+docker compose run --rm api python -m app.cli create-user --email you@example.local --name "You"
+docker compose run --rm api python -m app.cli create-tenant --name "My org" --slug my-org --admin-email you@example.local
+```
+
+Open <http://127.0.0.1:8080> and sign in. If OPA is stopped, readiness reports `policy_engine: fail` and returns 503. From M4 onward every gateway call is denied while it's down (fail closed).
 
 ## Development
 
