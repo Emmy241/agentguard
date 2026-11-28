@@ -1,4 +1,4 @@
-"""Central redaction for logs, evidence, findings and exports.
+"""Central redaction for logs, audit details and exports.
 
 Two layers:
 * key-based: values under sensitive-looking keys are replaced entirely;
@@ -26,6 +26,8 @@ _SENSITIVE_KEY = re.compile(
 _TEXT_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     # Authorization: Bearer xxx / Basic xxx
     (re.compile(r"(?i)\b(bearer|basic)\s+[A-Za-z0-9\-._~+/]+=*"), r"\1 " + REDACTED),
+    # AgentGuard agent keys anywhere in text (agk_<key_id>.<secret>); key_id is kept for tracing
+    (re.compile(r"\b(agk_[0-9a-f]{16})\.[A-Za-z0-9_-]{8,}"), r"\1." + REDACTED),
     # JWT-shaped strings
     (re.compile(r"\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*"), REDACTED),
     # key=value / key: value / "key": "value" for sensitive keys

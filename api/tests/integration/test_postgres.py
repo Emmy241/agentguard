@@ -9,7 +9,7 @@ from app.config import Settings
 from app.db import Database
 from app.main import create_app
 from tests.conftest import FakePdp
-from tests.integration.conftest import alembic_config
+from tests.integration.conftest import alembic_config, head_revision
 
 pytestmark = pytest.mark.integration
 
@@ -38,7 +38,7 @@ def test_alembic_upgrade_and_downgrade(pg_settings: Settings) -> None:
     engine = create_engine(url)
     with engine.connect() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "0002"
+    assert version == head_revision()
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
     engine.dispose()

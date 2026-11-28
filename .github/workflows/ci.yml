@@ -226,6 +226,9 @@ jobs:
           done
           docker compose run --rm -T api python -m app.cli create-tenant \
             --name "CI tenant" --slug ci-tenant --admin-email e2e@ci.agentguard.local
+      - name: Gateway is reachable through nginx and refuses anonymous calls
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/gateway/v1/whoami)" = 401
       - name: No secrets in container logs
         run: |
           logs=$(docker compose logs --no-color)
@@ -257,33 +260,52 @@ jobs:
           retention-days: 7
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with: { version: "${{ env.UV_VERSION }}" }
-      - name: Schemathesis - fuzz AgentGuard's own API for server errors (authenticated)
+      - name: Schemathesis - fuzz both APIs for server errors (session + agent key)
         run: |
-          read -r COOKIE CSRF < <(python3 - <<'PY'
+          # The management API ignores bearer keys and the gateway ignores cookies, so one
+          # run can carry both credentials and exercise every operation authenticated.
+          read -r COOKIE CSRF AGENT_KEY < <(python3 - <<'PY'
           import json, os, urllib.request, http.cookiejar
+          base = "http://127.0.0.1:8080"
           jar = http.cookiejar.CookieJar()
           opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
-          req = urllib.request.Request(
-              "http://127.0.0.1:8080/api/auth/login",
-              data=json.dumps({"email": "e2e@ci.agentguard.local",
-                               "password": os.environ["E2E_PASSWORD"]}).encode(),
-              headers={"Content-Type": "application/json", "Origin": "http://127.0.0.1:8080"})
-          body = json.load(opener.open(req))
-          print(next(c.value for c in jar if c.name == "agentguard_session"), body["csrf_token"])
+          def call(method, path, body=None, csrf=None):
+              headers = {"Content-Type": "application/json", "Origin": base}
+              if csrf:
+                  headers["X-CSRF-Token"] = csrf
+              data = json.dumps(body).encode() if body is not None else None
+              req = urllib.request.Request(base + path, method=method, data=data, headers=headers)
+              return json.load(opener.open(req))
+          login = call("POST", "/api/auth/login", {"email": "e2e@ci.agentguard.local",
+                                                   "password": os.environ["E2E_PASSWORD"]})
+          csrf = login["csrf_token"]
+          tenant = call("GET", "/api/tenants")[0]["id"]
+          agent = call("POST", f"/api/tenants/{tenant}/agents",
+                       {"name": "fuzz-agent", "environment": "development"}, csrf)
+          key = call("POST", f"/api/tenants/{tenant}/agents/{agent['id']}/credentials", {},
+                     csrf)["key"]
+          print(next(c.value for c in jar if c.name == "agentguard_session"), csrf, key)
           PY
           )
-          echo "::add-mask::$COOKIE"; echo "::add-mask::$CSRF"
+          echo "::add-mask::$COOKIE"; echo "::add-mask::$CSRF"; echo "::add-mask::$AGENT_KEY"
           mkdir -p "$RUNNER_TEMP/st" && cd "$RUNNER_TEMP/st"
           uvx --from "schemathesis==${SCHEMATHESIS_VERSION}" schemathesis run \
             http://127.0.0.1:8080/api/openapi.json --url http://127.0.0.1:8080 \
             -c not_a_server_error -n 25 --generation-deterministic --request-timeout 10 \
             --exclude-name-regex "auth/(login|logout)" \
             -H "Cookie: agentguard_session=$COOKIE" -H "X-CSRF-Token: $CSRF" \
+            -H "Authorization: Bearer $AGENT_KEY" \
             -H "Origin: http://127.0.0.1:8080" | tee st.log
           # A filter that silently matches nothing lets the fuzzer log itself out, and the
           # remaining operations are then only exercised anonymously. Treat that as a failure.
           if grep -qE "Authentication failed|Unmatched filters" st.log; then
             echo "Schemathesis did not run authenticated across all operations"; exit 1
+          fi
+      - name: No agent keys in container logs (after the journeys and fuzzing)
+        if: always()
+        run: |
+          if docker compose logs --no-color | grep -qE 'agk_[0-9a-f]{16}\.[A-Za-z0-9_-]{43}'; then
+            echo "a full agent key reached the logs"; exit 1
           fi
       - name: Trivy image scan (HIGH/CRITICAL, fixable)
         run: |

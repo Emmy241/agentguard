@@ -146,6 +146,57 @@ export interface AuditEvent {
   details: Record<string, unknown>;
 }
 
+export type AgentStatus = "active" | "suspended" | "revoked";
+export type AgentEnvironment = "development" | "staging" | "production";
+
+export interface Credential {
+  id: string;
+  key_id: string;
+  label: string;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  last_used_at: string | null;
+  state: "active" | "expired" | "revoked";
+}
+
+export interface Agent {
+  id: string;
+  tenant_id: string;
+  name: string;
+  description: string;
+  environment: AgentEnvironment;
+  labels: string[];
+  granted_scopes: string[];
+  status: AgentStatus;
+  status_reason: string | null;
+  status_changed_at: string | null;
+  owner_user_id: string | null;
+  owner_display_name: string | null;
+  created_at: string;
+  active_credentials: number;
+}
+
+export interface AgentDetail extends Agent {
+  credentials: Credential[];
+}
+
+export interface CredentialMinted {
+  credential: Credential;
+  key: string;
+}
+
+export interface Impact {
+  action: "agent.suspend" | "agent.revoke" | "credential.revoke";
+  agent_id: string;
+  agent_name: string;
+  credentials_affected: string[];
+  pending_approvals_cancelled: number;
+  reversible: boolean;
+  confirm_with: string;
+  applied: boolean;
+}
+
 export interface Readiness {
   status: "ready" | "unavailable";
   checks: Record<string, "ok" | "fail">;

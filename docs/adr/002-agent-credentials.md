@@ -1,6 +1,6 @@
 # ADR-002: Opaque, hashed agent keys checked on every call
 
-Status: Accepted (M0); implemented in M2. Date: 2026-11-28.
+Status: Accepted (M0); implemented (M2). Date: 2026-11-28.
 
 ## Context
 Agents need a credential to call the gateway. Revocation and suspension must take effect on the very next call. Stolen credentials should be easy to rotate and revoke, and impossible to recover from the database.

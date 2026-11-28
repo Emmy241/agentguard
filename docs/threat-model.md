@@ -1,6 +1,6 @@
 # Threat model
 
-Version 0.2 (M1). It is updated each milestone, and every threat ends up either **Implemented** with a named test or listed in [limitations.md](limitations.md).
+Version 0.3 (M2). It is updated each milestone, and every threat ends up either **Implemented** with a named test or listed in [limitations.md](limitations.md).
 
 ## Scope and trust boundaries
 
@@ -25,7 +25,7 @@ Status shows when each control lands. ✅ means implemented and tested.
 | T2 | Confused deputy: the agent uses the gateway's authority for another tenant | Tenant taken from the credential only; resource directory checked; tool services re-check the tenant | M3–M4 |
 | T3 | Tool misuse or an unregistered tool (shell, URL fetch) | Closed adapter catalogue, no URL fields, tenant-scoped registry, deny by default | M3–M4 |
 | T4 | Cross-tenant access through model-supplied arguments | Strict schemas (`additionalProperties: false`); identical denial for missing and other-tenant resources | M4 |
-| T5 | Agent credential theft or replay | High-entropy keys stored as hashes, shown once; rotation and immediate revocation; failed-key rate limit | M2 |
+| T5 | Agent credential theft or replay | 256-bit secrets stored as SHA-256 only and shown once; strict key format; overlap rotation; revocation and suspension checked on every call, with no caching; identical 401 for every failure; failed attempts rate-limited per IP; keys redacted from logs; nginx strips cookies from gateway requests | ✅ M2 (`test_gateway_identity.py`, `test_agent_keys.py`, `test_agents.py`; identity checks mutation-tested; CI log scan for agent keys) |
 | T6 | Approval replay or changed parameters | Binding to the JCS parameter hash, tool version, agent and resource; expiry; atomic single use | M5 |
 | T7 | Policy bypass: a tool runs without a decision | Single gateway path to adapters (import-linter); audit committed before execution | M4 |
 | T8 | **Policy engine failure treated as allow** | Fail closed on any error, timeout, non-200 response or malformed result. Readiness reports the PDP. | Readiness ✅ (M0: `test_readyz_503_when_policy_engine_down`, `test_readyz_fails_closed_when_opa_unreachable`, CI stops `opa`); gateway M4 |
@@ -37,6 +37,7 @@ Status shows when each control lands. ✅ means implemented and tested.
 | T14 | **Lateral movement or exfiltration between containers** | `pdp` and `tools` are internal networks; `web` can't reach `opa` or `tool-services`; tool services get no `.env` | ✅ M0 (CI "Network isolation") |
 | T15 | Session attacks, CSRF, XSS on the control plane | HttpOnly SameSite=Strict cookies (Path=/api), session token stored hashed, rotation on login, idle and absolute expiry, HMAC CSRF bound to the session, Origin allowlist, Argon2id, login rate limit per account and per IP, CSP, no `dangerouslySetInnerHTML` | ✅ M1 (`test_auth.py`, `test_security_primitives.py`, Playwright) |
 | T16 | Excessive tool calls | Per-(agent, tool) rate limits, per-tool timeouts, response size caps | M4 |
+| T20 | **Destructive agent actions by mistake or without trace** | Suspend, revoke and credential revoke need a dry run showing their impact, then an exact typed confirmation that the server checks again, plus a reason recorded in the audit trail; revocation is permanent and closes every credential | ✅ M2 (`test_agents.py`, web tests, Playwright journey) |
 | T18 | **Cross-tenant access by humans** | Tenant resolved from server-side membership only; non-members get 404 identical to a missing tenant; permissions per role, checked on every route; no API route creates tenants | ✅ M1 (`test_authz_matrix.py`: 6 routes × 7 caller types, no existence oracle, no mutation on denial, every route covered; guard mutation-tested) |
 | T19 | **Privilege escalation through the UI or request bodies** | Request models forbid unknown fields; role changes admin-only; last admin cannot be demoted or removed (row-locked); operator and approver are separate capability sets | ✅ M1 (`test_tenants.py`, `test_security_primitives.py`) |
 | T17 | **Supply-chain compromise of CI or images** | Actions pinned to SHAs, images to digests, lockfiles, Dependabot, OSV and Trivy | ✅ M0 (CI) |

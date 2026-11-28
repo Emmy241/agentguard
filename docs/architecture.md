@@ -6,7 +6,7 @@ AgentGuard is a modular monolith (`api`) with three supporting services. The ful
 
 | Service | Networks | Purpose | Notes |
 |---|---|---|---|
-| `web` | app | nginx serving the React build, proxying `/api/*` (`/gateway/*` from M2) | Only published port, bound to `127.0.0.1` |
+| `web` | app | nginx serving the React build, proxying `/api/*` and `/gateway/*` | Only published port, bound to `127.0.0.1`. Strips `Cookie` from gateway requests |
 | `api` | app, pdp, tools | FastAPI: the management API for humans, the gateway API for agents (from M2) | Connects to the DB as the least-privilege role |
 | `migrate` | app | One-shot: `alembic upgrade head`, then `provision-app-role` | The only service that uses the owner credentials |
 | `db` | app | PostgreSQL 17 | Not published |
@@ -29,6 +29,10 @@ The filesystem is read-only, with a tmpfs `/tmp`. Containers run with `no-new-pr
 4. It turns any unhandled exception into a generic 500 that keeps the headers and request ID.
 
 Validation errors echo field locations and never the submitted input. Logs pass through the central redactor.
+
+## Gateway identity (ADR-002)
+
+`/gateway/v1/*` uses bearer agent keys only (`agk_<key_id>.<secret>`). The API looks up the credential by key ID and compares the secret's SHA-256 in constant time. It then checks credential revocation and expiry and the agent's status, all read from Postgres on every request, so suspension and revocation apply to the next call. Every failure returns the same 401, except a suspended agent, which gets 403 `agent_suspended`. Failures are rate-limited per client IP. Session cookies are never accepted here, and agent keys are never accepted on `/api/*`.
 
 ## Readiness
 

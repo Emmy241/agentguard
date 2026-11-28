@@ -5,11 +5,19 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
-from app.models import ActorType, AuditOutcome, TenantRole
+from app.models import ActorType, AgentEnvironment, AgentStatus, AuditOutcome, TenantRole
 
 # Login identifier, not a deliverable address: synthetic accounts use the reserved .local TLD.
 # Pydantic checks the pattern before to_lower, so the pattern must accept upper case.
@@ -111,3 +119,112 @@ class AuditEventOut(BaseModel):
     resource_id: str | None
     correlation_id: str | None
     details: dict[str, Any]
+
+
+# --- agents (M2) -------------------------------------------------------------------------
+
+AgentName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, pattern=r"^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$"),
+]
+Label = Annotated[str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9_-]{0,31}$")]
+# resource:action, e.g. customers:read, email:send
+Scope = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,31}:[a-z][a-z0-9_]{0,31}$")]
+Description = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+
+
+def _unique_sorted(values: list[str]) -> list[str]:
+    return sorted(set(values))
+
+
+class AgentCreate(StrictModel):
+    name: AgentName
+    description: Description = ""
+    environment: AgentEnvironment
+    labels: list[Label] = Field(default_factory=list, max_length=16)
+    granted_scopes: list[Scope] = Field(default_factory=list, max_length=32)
+    owner_user_id: uuid.UUID | None = None  # defaults to the creator; must be a tenant member
+
+    @field_validator("labels", "granted_scopes")
+    @classmethod
+    def _dedupe(cls, value: list[str]) -> list[str]:
+        return _unique_sorted(value)
+
+
+class AgentUpdate(StrictModel):
+    description: Description | None = None
+    labels: list[Label] | None = Field(default=None, max_length=16)
+    granted_scopes: list[Scope] | None = Field(default=None, max_length=32)
+    owner_user_id: uuid.UUID | None = None
+
+    @field_validator("labels", "granted_scopes")
+    @classmethod
+    def _dedupe(cls, value: list[str] | None) -> list[str] | None:
+        return None if value is None else _unique_sorted(value)
+
+
+class CredentialOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    key_id: str
+    label: str
+    created_at: datetime
+    expires_at: datetime
+    revoked_at: datetime | None
+    last_used_at: datetime | None
+    state: Literal["active", "expired", "revoked"]
+
+
+class AgentOut(BaseModel):
+    id: uuid.UUID
+    tenant_id: uuid.UUID
+    name: str
+    description: str
+    environment: AgentEnvironment
+    labels: list[str]
+    granted_scopes: list[str]
+    status: AgentStatus
+    status_reason: str | None
+    status_changed_at: datetime | None
+    owner_user_id: uuid.UUID | None
+    owner_display_name: str | None
+    created_at: datetime
+    active_credentials: int
+
+
+class AgentDetailOut(AgentOut):
+    credentials: list[CredentialOut]
+
+
+class CredentialCreate(StrictModel):
+    label: Annotated[str, StringConstraints(strip_whitespace=True, max_length=100)] = ""
+    expires_in_days: int | None = Field(default=None, ge=1, le=730)
+
+
+class CredentialMinted(BaseModel):
+    """The only response that ever contains the key. It is not retrievable later."""
+
+    credential: CredentialOut
+    key: str
+
+
+class DestructiveAction(StrictModel):
+    """Destructive actions run in two steps: ``dry_run: true`` returns the impact and changes
+    nothing; the real call must repeat the exact confirmation text (the agent's name, or the
+    credential's key ID)."""
+
+    dry_run: StrictBool
+    confirm: Annotated[str, StringConstraints(max_length=100)] | None = None
+    reason: Reason = ""
+
+
+class Impact(BaseModel):
+    action: Literal["agent.suspend", "agent.revoke", "credential.revoke"]
+    agent_id: uuid.UUID
+    agent_name: str
+    credentials_affected: list[str]  # key IDs
+    pending_approvals_cancelled: int  # approvals arrive in M5; always 0 until then
+    reversible: bool
+    confirm_with: str
+    applied: bool

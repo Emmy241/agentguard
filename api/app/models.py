@@ -145,6 +145,84 @@ class TenantMember(Base):
     __table_args__ = (UniqueConstraint("tenant_id", "user_id", name="uq_tenant_members_pair"),)
 
 
+class AgentStatus(StrEnum):
+    ACTIVE = "active"
+    SUSPENDED = "suspended"  # reversible; credentials kept but refused
+    REVOKED = "revoked"  # permanent; every credential revoked
+
+
+class AgentEnvironment(StrEnum):
+    DEVELOPMENT = "development"
+    STAGING = "staging"
+    PRODUCTION = "production"
+
+
+class Agent(Base):
+    """A registered AI agent identity. Tenant comes from here, never from the agent's input."""
+
+    __tablename__ = "agents"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(64), nullable=False)
+    description: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    environment: Mapped[AgentEnvironment] = mapped_column(
+        _enum(AgentEnvironment, "agent_environment"), nullable=False
+    )
+    labels: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    granted_scopes: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    status: Mapped[AgentStatus] = mapped_column(
+        _enum(AgentStatus, "agent_status"), nullable=False, default=AgentStatus.ACTIVE
+    )
+    status_reason: Mapped[str | None] = mapped_column(String(500))
+    status_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _created_at()
+
+    owner: Mapped[User | None] = relationship(foreign_keys=[owner_user_id], lazy="joined")
+
+    __table_args__ = (UniqueConstraint("tenant_id", "name", name="uq_agents_tenant_name"),)
+
+
+class AgentCredential(Base):
+    """Only the SHA-256 of the secret is stored (ADR-002); the key is shown once at mint."""
+
+    __tablename__ = "agent_credentials"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    agent_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("agents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False
+    )
+    key_id: Mapped[str] = mapped_column(String(16), unique=True, nullable=False)
+    secret_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    label: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = _created_at()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    revoked_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    agent: Mapped[Agent] = relationship(lazy="joined")
+
+    def __repr__(self) -> str:  # never include secret_sha256
+        return f"AgentCredential(id={self.id}, key_id={self.key_id!r})"
+
+
 class ActorType(StrEnum):
     USER = "user"
     AGENT = "agent"

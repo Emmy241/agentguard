@@ -19,7 +19,7 @@ from app.main import create_app
 from app.services import auth as auth_service
 from app.services import tenants as tenant_service
 from tests.conftest import FakePdp
-from tests.integration.conftest import PASSWORD
+from tests.integration.conftest import PASSWORD, head_revision
 
 pytestmark = pytest.mark.integration
 
@@ -68,7 +68,10 @@ def test_application_works_as_the_runtime_role(app_engine: Engine, pg_settings: 
     database.dispose()
     with app_engine.connect() as conn:
         assert conn.execute(text("SELECT current_user")).scalar() == ROLE
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
+        assert (
+            conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+            == head_revision()
+        )
 
 
 def _probe_audit_row(conn: Connection) -> None:

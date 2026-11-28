@@ -165,3 +165,14 @@ def world(app: FastAPI, database: Database) -> Iterator[World]:
     w = World(app, database)
     yield w
     w.close()
+
+
+def head_revision() -> str:
+    """The latest migration, so version assertions do not need editing per milestone."""
+    from alembic.script import ScriptDirectory
+
+    head = ScriptDirectory.from_config(
+        alembic_config("postgresql+psycopg://unused")
+    ).get_current_head()
+    assert head is not None
+    return head

@@ -43,8 +43,8 @@ test("sign in, check status, manage a member, read the audit trail, sign out", a
 
   const audit = page.getByRole("region", { name: "Audit trail" });
   await page.reload();
-  await expect(audit.getByText("member.add")).toBeVisible();
-  await expect(audit.getByText("member.remove")).toBeVisible();
+  await expect(audit.getByText("member.add").first()).toBeVisible();
+  await expect(audit.getByText("member.remove").first()).toBeVisible();
 
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByText("You have signed out.")).toBeVisible();
@@ -66,4 +66,55 @@ test("anonymous API calls are refused", async ({ request }) => {
     headers: { Origin: "https://evil.example" },
   });
   expect(login.status()).toBe(403);
+});
+
+test("register an agent, issue a key, use it, suspend, resume and revoke", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/");
+  await page.getByLabel(/Email/).fill(EMAIL);
+  await page.getByLabel(/Password/).fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("link", { name: "Agents" }).click();
+
+  const name = `e2e-bot-${Date.now().toString(36)}`;
+  const form = page.getByRole("form", { name: "Register agent" });
+  await form.getByLabel(/^Name/).fill(name);
+  await form.getByLabel("Granted scopes").fill("customers:read");
+  await form.getByRole("button", { name: "Register agent" }).click();
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+
+  await page.getByRole("form", { name: "Issue credential" }).getByRole("button").click();
+  const key = (await page.locator("code", { hasText: /^agk_/ }).first().textContent()) ?? "";
+  expect(key).toMatch(/^agk_[0-9a-f]{16}\.[A-Za-z0-9_-]{43}$/);
+  await page.getByRole("button", { name: "I have stored the key" }).click();
+  await expect(page.getByText(key)).toHaveCount(0);
+
+  const whoami = () =>
+    request.get("/gateway/v1/whoami", { headers: { Authorization: `Bearer ${key}` } });
+  const ok = await whoami();
+  expect(ok.status()).toBe(200);
+  expect((await ok.json()).agent_name).toBe(name);
+
+  await page.getByRole("button", { name: "Suspend…" }).click();
+  let dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("credential(s) affected");
+  await dialog.getByLabel(`Type ${name} to confirm`).fill(name);
+  await dialog.getByRole("button", { name: "Suspend agent" }).click();
+  await expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+  expect((await whoami()).status()).toBe(403);
+
+  await page.getByRole("button", { name: "Resume" }).click();
+  await expect(page.getByRole("button", { name: "Suspend…" })).toBeVisible();
+  expect((await whoami()).status()).toBe(200);
+
+  await page.getByRole("button", { name: "Revoke agent…" }).click();
+  dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("cannot be undone");
+  await dialog.getByLabel(`Type ${name} to confirm`).fill(name);
+  await dialog.getByRole("button", { name: "Revoke agent" }).click();
+  await expect(page.getByRole("button", { name: "Revoke agent…" })).toHaveCount(0);
+  await expect(page.getByRole("form", { name: "Issue credential" })).toHaveCount(0);
+  expect((await whoami()).status()).toBe(401);
 });

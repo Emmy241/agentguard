@@ -72,6 +72,19 @@ class Settings(BaseSettings):
                 raise ValueError("origins must not include a path or trailing slash")
         return value
 
+    # Agent credentials (ADR-002)
+    credential_default_days: int = Field(default=90, ge=1, le=365)
+    credential_max_days: int = Field(default=365, ge=1, le=730)
+    max_active_credentials_per_agent: int = Field(default=5, ge=1, le=20)
+    # Failed gateway authentications per client IP per minute before 429.
+    gateway_auth_failures_per_minute: int = Field(default=20, ge=1, le=1_000)
+
+    @model_validator(mode="after")
+    def _credential_days(self) -> Settings:
+        if self.credential_default_days > self.credential_max_days:
+            raise ValueError("credential_default_days must not exceed credential_max_days")
+        return self
+
     # Policy decision point (ADR-001). OPA is stateless and reachable only on the internal
     # `pdp` network. Any failure to obtain a decision within the timeout means deny.
     opa_url: str = "http://opa:8181"

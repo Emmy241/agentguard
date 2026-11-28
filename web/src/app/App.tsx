@@ -5,6 +5,8 @@ import { DemoBadge, RoleBadge } from "../components/RoleBadge";
 import { EmptyState } from "../components/States";
 import { AuthProvider, useAuth } from "../features/auth/AuthProvider";
 import { LoginPage } from "../features/auth/LoginPage";
+import { AgentDetailPage } from "../features/agents/AgentDetailPage";
+import { AgentsPage } from "../features/agents/AgentsPage";
 import { Overview } from "../features/overview/Overview";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { TenantProvider, useTenant } from "../features/tenants/TenantProvider";
@@ -37,6 +39,8 @@ function AuthGate() {
 
 function crumbFor(pathname: string): string {
   if (pathname.startsWith("/settings")) return "Settings";
+  if (pathname.startsWith("/agents/")) return "Agents / Agent";
+  if (pathname.startsWith("/agents")) return "Agents";
   if (pathname === "/") return "Overview";
   return "Not found";
 }
@@ -161,6 +165,8 @@ function Shell() {
           <Routes>
             <Route path="/" element={<Overview />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/agents" element={<AgentsPage />} />
+            <Route path="/agents/:agentId" element={<AgentDetailPage />} />
             <Route path="*" element={<EmptyState title="Page not found" />} />
           </Routes>
         </main>

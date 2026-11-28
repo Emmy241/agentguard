@@ -156,3 +156,4 @@ def require_tenant(permission: Permission) -> Callable[..., TenantAccess]:
 TenantReader = Annotated[TenantAccess, Depends(require_tenant(Permission.TENANT_READ))]
 MembersManager = Annotated[TenantAccess, Depends(require_tenant(Permission.MEMBERS_MANAGE))]
 AuditReader = Annotated[TenantAccess, Depends(require_tenant(Permission.AUDIT_READ))]
+AgentsManager = Annotated[TenantAccess, Depends(require_tenant(Permission.AGENTS_MANAGE))]

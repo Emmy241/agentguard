@@ -12,6 +12,7 @@ if one is missed. The matrix grows with every milestone.
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -28,7 +29,7 @@ pytestmark = pytest.mark.integration
 @dataclass(frozen=True)
 class Route:
     method: str
-    path: str  # {t} tenant, {m} target member
+    path: str  # {t} tenant, {m} member, {a} active agent, {c} its credential, {p} paused agent
     permission: Permission
     ok_status: int
     body: dict[str, Any] | None = None
@@ -53,9 +54,43 @@ ROUTES = [
     ),
     Route("DELETE", "/api/tenants/{t}/members/{m}", Permission.MEMBERS_MANAGE, 204),
     Route("GET", "/api/tenants/{t}/audit", Permission.AUDIT_READ, 200),
+    # --- agents (M2) ---
+    Route("GET", "/api/tenants/{t}/agents", Permission.TENANT_READ, 200),
+    Route(
+        "POST",
+        "/api/tenants/{t}/agents",
+        Permission.AGENTS_MANAGE,
+        201,
+        {"name": "new-bot", "environment": "development", "granted_scopes": ["customers:read"]},
+    ),
+    Route("GET", "/api/tenants/{t}/agents/{a}", Permission.TENANT_READ, 200),
+    Route("PATCH", "/api/tenants/{t}/agents/{a}", Permission.AGENTS_MANAGE, 200, {"labels": ["x"]}),
+    Route("POST", "/api/tenants/{t}/agents/{a}/credentials", Permission.AGENTS_MANAGE, 201, {}),
+    Route(
+        "POST",
+        "/api/tenants/{t}/agents/{a}/credentials/{c}/revoke",
+        Permission.AGENTS_MANAGE,
+        200,
+        {"dry_run": False, "confirm": "{key_id}"},
+    ),
+    Route(
+        "POST",
+        "/api/tenants/{t}/agents/{a}/suspend",
+        Permission.AGENTS_MANAGE,
+        200,
+        {"dry_run": False, "confirm": "matrix-bot"},
+    ),
+    Route("POST", "/api/tenants/{t}/agents/{p}/resume", Permission.AGENTS_MANAGE, 200),
+    Route(
+        "POST",
+        "/api/tenants/{t}/agents/{a}/revoke",
+        Permission.AGENTS_MANAGE,
+        200,
+        {"dry_run": False, "confirm": "matrix-bot"},
+    ),
 ]
 
-SNAPSHOT_SUFFIXES = ("", "/members")
+SNAPSHOT_SUFFIXES = ("", "/members", "/agents", "/agents/{a}", "/agents/{p}")
 MEMBER_ROLES = [role.value for role in TenantRole]
 CALLERS = ["anonymous", "outsider", "other_tenant_admin", *MEMBER_ROLES]
 
@@ -67,6 +102,10 @@ class Scenario:
     other_admin: Actor
     tenant_id: str
     target_member_id: str
+    agent_id: str
+    credential_id: str
+    key_id: str
+    paused_agent_id: str
     world: World
 
 
@@ -81,12 +120,48 @@ def scenario(world: World) -> Scenario:
         world.add_member(tenant, members[role.value].user, role)
     world.add_member(tenant, target, TenantRole.VIEWER)
     world.tenant("globex", other_admin.user)
-    return Scenario(members, outsider, other_admin, str(tenant.id), str(target.id), world)
+    admin = members["admin"]
+    base = f"/api/tenants/{tenant.id}/agents"
+    agent = admin.post(base, json={"name": "matrix-bot", "environment": "production"}).json()
+    cred = admin.post(f"{base}/{agent['id']}/credentials", json={}).json()["credential"]
+    paused = admin.post(base, json={"name": "paused-bot", "environment": "staging"}).json()
+    resp = admin.post(
+        f"{base}/{paused['id']}/suspend", json={"dry_run": False, "confirm": "paused-bot"}
+    )
+    assert resp.status_code == 200, resp.text
+    return Scenario(
+        members,
+        outsider,
+        other_admin,
+        str(tenant.id),
+        str(target.id),
+        agent["id"],
+        cred["id"],
+        cred["key_id"],
+        paused["id"],
+        world,
+    )
+
+
+def _format(s: Scenario, template: str, tenant_id: str | None = None) -> str:
+    return template.format(
+        t=tenant_id or s.tenant_id,
+        m=s.target_member_id,
+        a=s.agent_id,
+        c=s.credential_id,
+        p=s.paused_agent_id,
+    )
+
+
+def _fill(body: dict[str, Any] | None, s: Scenario) -> dict[str, Any] | None:
+    if body is None:
+        return None
+    return {k: (s.key_id if v == "{key_id}" else v) for k, v in body.items()}
 
 
 def _call(s: Scenario, caller: str, route: Route, tenant_id: str | None = None) -> httpx.Response:
-    path = route.path.format(t=tenant_id or s.tenant_id, m=s.target_member_id)
-    kwargs: dict[str, Any] = {"json": route.body, "headers": {}}
+    path = _format(s, route.path, tenant_id)
+    kwargs: dict[str, Any] = {"json": _fill(route.body, s), "headers": {}}
     if caller == "anonymous":
         resp: httpx.Response = s.world.client().request(route.method, path, **kwargs)
         return resp
@@ -125,11 +200,12 @@ def test_non_member_cannot_distinguish_existing_from_missing(
 def test_denied_requests_do_not_mutate(scenario: Scenario, route: Route) -> None:
     admin = scenario.members["admin"]
     base = f"/api/tenants/{scenario.tenant_id}"
-    snapshot = [admin.get(base + suffix).json() for suffix in SNAPSHOT_SUFFIXES]
+    paths = [_format(scenario, base + suffix) for suffix in SNAPSHOT_SUFFIXES]
+    snapshot = [admin.get(path).json() for path in paths]
     for caller in CALLERS:
         if _expected(caller, route) >= 400:
             _call(scenario, caller, route)
-    assert [admin.get(base + suffix).json() for suffix in SNAPSHOT_SUFFIXES] == snapshot
+    assert [admin.get(path).json() for path in paths] == snapshot
 
 
 def test_list_shows_only_member_tenants(scenario: Scenario) -> None:
@@ -151,7 +227,15 @@ def test_removed_member_loses_access_immediately(scenario: Scenario) -> None:
 
 def test_every_tenant_route_is_in_matrix(scenario: Scenario) -> None:
     covered = {
-        (r.method, r.path.replace("{t}", "{tenant_id}").replace("{m}", "{user_id}")) for r in ROUTES
+        (
+            r.method,
+            r.path.replace("{t}", "{tenant_id}")
+            .replace("{m}", "{user_id}")
+            .replace("{a}", "{agent_id}")
+            .replace("{p}", "{agent_id}")
+            .replace("{c}", "{credential_id}"),
+        )
+        for r in ROUTES
     }
     # The OpenAPI schema lists every mounted operation regardless of router nesting.
     actual = {
@@ -174,8 +258,6 @@ def test_every_route_requires_authentication(scenario: Scenario) -> None:
         for method in operations:
             if (method.upper(), path) in public:
                 continue
-            concrete = path.replace("{tenant_id}", str(uuid.uuid4())).replace(
-                "{user_id}", str(uuid.uuid4())
-            )
+            concrete = re.sub(r"\{[a-z_]+\}", lambda _: str(uuid.uuid4()), path)
             resp = anon.request(method.upper(), concrete, json={})
             assert resp.status_code == 401, f"{method.upper()} {path} -> {resp.status_code}"

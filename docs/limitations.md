@@ -1,8 +1,12 @@
 # Limitations
 
-Updated every milestone. At M1:
+Updated every milestone. At M2:
 
-* **Control plane only.** Accounts, tenants, memberships and the audit trail exist. Agents, tools, policies, approvals and gateway calls don't yet. The navigation shows those sections as "Planned" with their milestone rather than pretending they exist.
+* **The gateway only identifies agents so far.** `GET /gateway/v1/whoami` resolves a key to its agent and tenant. Tool calls, policy decisions and approvals arrive in M3–M5, and the navigation shows those sections as "Planned".
+* **Agent scopes are declarations, not permissions.** Until M4 nothing is allowed by them, and from M4 every call still needs a policy decision.
+* **Gateway authentication failures are logged, not audited.** The structured log records the reason and key ID. Audit entries for gateway decisions arrive with the decision pipeline in M4. The failure rate limit is in memory, per process.
+* **`last_used_at` is updated at most once a minute per credential.** It shows recency, not a count of calls.
+* **Impact reports list pending approvals as 0** until approvals exist (M5).
 * **Tenants are created by the operator CLI only.** Users can't create tenants or sign themselves up.
 * **The login rate limiter is in memory, per API process.** It resets on restart, and it assumes a single uvicorn worker, which is how the compose stack runs.
 * **Adding a member reveals whether an email has an account.** A tenant admin who adds an unknown email gets "No active user with that email". Admins are trusted to that extent, and the response is the same for unknown and deactivated accounts.
