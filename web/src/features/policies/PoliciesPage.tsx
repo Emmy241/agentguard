@@ -83,7 +83,9 @@ function PoliciesForTenant({ tenant }: { tenant: Tenant }) {
 
       {shown && (
         <VersionView
-          key={shown.id}
+          // Sibling keys must differ: the shown version is often the active one, whose id
+          // also keys the draft form. Duplicate keys left stale panels in the DOM.
+          key={`version-${shown.id}`}
           tenant={tenant}
           version={shown}
           onChanged={() => {
@@ -95,7 +97,7 @@ function PoliciesForTenant({ tenant }: { tenant: Tenant }) {
 
       {canEdit && (
         <DraftForm
-          key={active?.id ?? "none"}
+          key={`draft-from-${active?.id ?? "none"}`}
           endpoint={base}
           initial={active?.document ?? EMPTY_DOCUMENT}
           onCreated={(v) => {

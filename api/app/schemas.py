@@ -471,3 +471,69 @@ class ApproveBody(StrictModel):
 
 class DenyBody(StrictModel):
     note: Note = ""
+
+
+# --- activity, overview and lab (M6) -----------------------------------------------------
+
+
+class ActivityEventOut(BaseModel):
+    id: uuid.UUID
+    occurred_at: datetime
+    action: str
+    actor_type: ActorType
+    actor_id: uuid.UUID | None
+    agent_name: str | None
+    tool: str | None
+    decision: str | None
+    reason_code: str | None
+    outcome: AuditOutcome
+    resource_type: str | None
+    resource_id: str | None
+    policy_version_id: uuid.UUID | None
+    bundle_version: str | None
+    approval_id: uuid.UUID | None
+    correlation_id: str | None
+    latency_ms: int | None
+    matched_rules: list[str]
+
+
+class OverviewOut(BaseModel):
+    window_start: datetime
+    generated_at: datetime
+    active_agents: int
+    suspended_agents: int
+    allowed_24h: int
+    denied_24h: int
+    approval_required_24h: int
+    policy_violations_24h: int
+    pending_approvals: int
+    executions_24h: int
+
+
+class LabResultOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    position: int
+    scenario_id: str
+    title: str
+    threat: str
+    outcome: Literal["passed", "failed", "skipped"]
+    expected: dict[str, Any]
+    actual: dict[str, Any]
+    evidence: dict[str, Any]
+    note: str
+
+
+class LabRunOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    started_at: datetime
+    finished_at: datetime | None
+    status: str
+    total: int
+    passed: int
+    failed: int
+    skipped: int
+
+
+class LabRunDetailOut(LabRunOut):
+    results: list[LabResultOut]

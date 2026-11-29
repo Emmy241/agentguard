@@ -87,3 +87,11 @@ def client(fake_db: FakeDatabase, fake_pdp: FakePdp) -> Iterator[TestClient]:
     app = create_app(make_settings(), database=fake_db, pdp=fake_pdp)
     with TestClient(app, raise_server_exceptions=False) as c:
         yield c
+
+
+# Property tests: at least 500 examples per property in CI, fewer for quick local runs.
+from hypothesis import settings as _hypothesis_settings  # noqa: E402
+
+_hypothesis_settings.register_profile("ci", max_examples=500)
+_hypothesis_settings.register_profile("dev", max_examples=60)
+_hypothesis_settings.load_profile("ci" if __import__("os").environ.get("CI") else "dev")

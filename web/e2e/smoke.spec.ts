@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 // The real stack through nginx. The journey grows with each milestone.
 // Required env: E2E_EMAIL / E2E_PASSWORD (admin of a tenant), E2E_MEMBER_EMAIL (another user).
@@ -10,6 +10,16 @@ function requireEnv(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} must be set for the e2e smoke test`);
   return value;
+}
+
+/** Waits until the Overview shows a tenant (the tenant list has loaded), switches if the user
+ * belongs to several, then waits for the chosen tenant's metrics region. The switcher's options
+ * are always in the banner, so only the Overview proves which tenant is current. */
+async function chooseTenant(page: Page, name: string) {
+  await expect(page.getByRole("region", { name: /^(CI tenant|Demo: .+)$/ })).toBeVisible();
+  const switcher = page.getByRole("combobox", { name: "Tenant" });
+  if ((await switcher.count()) > 0) await switcher.selectOption({ label: name });
+  await expect(page.getByRole("region", { name })).toBeVisible();
 }
 
 test("sign in, check status, manage a member, read the audit trail, sign out", async ({ page }) => {
@@ -26,7 +36,7 @@ test("sign in, check status, manage a member, read the audit trail, sign out", a
   const status = page.getByRole("region", { name: "System status" });
   await expect(status.getByText("Available")).toHaveCount(2);
 
-  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   const form = page.getByRole("form", { name: "Add member" });
   await form.getByLabel(/Member email/).fill(MEMBER_EMAIL);
@@ -76,7 +86,7 @@ test("register an agent, issue a key, use it, suspend, resume and revoke", async
   await page.getByLabel(/Email/).fill(EMAIL);
   await page.getByLabel(/Password/).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("link", { name: "Agents" }).click();
+  await page.getByRole("link", { name: "Agents", exact: true }).click();
 
   const name = `e2e-bot-${Date.now().toString(36)}`;
   const form = page.getByRole("form", { name: "Register agent" });
@@ -124,7 +134,7 @@ test("register a tool, version it, reject unsafe metadata, disable it", async ({
   await page.getByLabel(/Email/).fill(EMAIL);
   await page.getByLabel(/Password/).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("link", { name: "Tools" }).click();
+  await page.getByRole("link", { name: "Tools", exact: true }).click();
 
   const name = `lookup.e2e${Date.now().toString(36)}`;
   const form = page.getByRole("form", { name: "Register tool" });
@@ -169,8 +179,8 @@ test("draft a policy, simulate it, then activate it with the typed version", asy
   await page.getByLabel(/Email/).fill(EMAIL);
   await page.getByLabel(/Password/).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByLabel("Tenant").selectOption({ label: "CI tenant" });
-  await page.getByRole("link", { name: "Policies" }).click();
+  await chooseTenant(page, "CI tenant");
+  await page.getByRole("link", { name: "Policies", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Policies" })).toBeVisible();
 
   const draft = page.getByRole("form", { name: "New draft" });
@@ -183,8 +193,9 @@ test("draft a policy, simulate it, then activate it with the typed version", asy
   await draft.getByLabel("Note").fill(note);
   await draft.getByRole("button", { name: "Save draft" }).click();
 
-  const version = page.getByRole("region", { name: /^Version \d+$/ });
-  await expect(version).toContainText(note);
+  // The page may also show the currently active version; find ours by its unique note.
+  const version = page.getByRole("region", { name: /^Version \d+$/ }).filter({ hasText: note });
+  await expect(version).toBeVisible();
   const heading = (await version.getByRole("heading").first().textContent()) ?? "";
   const number = heading.replace(/\D/g, "");
 
@@ -210,17 +221,12 @@ test("high-risk call waits for a second person, runs once, then cannot be replay
     await page.getByLabel(/Password/).fill(PASSWORD);
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-    // A member of several tenants gets a switcher; a member of one sees its name.
-    const switcher = page.getByRole("combobox", { name: "Tenant" });
-    if ((await switcher.count()) > 0) {
-      await switcher.selectOption({ label: "Demo: Acme Support" });
-    }
-    await expect(page.getByRole("banner")).toContainText("Demo: Acme Support");
+    await chooseTenant(page, "Demo: Acme Support");
   };
 
   // The agent owner registers an email-capable support agent.
   await signIn(EMAIL);
-  await page.getByRole("link", { name: "Agents" }).click();
+  await page.getByRole("link", { name: "Agents", exact: true }).click();
   const name = `mail-bot-${Date.now().toString(36)}`;
   const form = page.getByRole("form", { name: "Register agent" });
   await form.getByLabel(/^Name/).fill(name);
@@ -246,7 +252,7 @@ test("high-risk call waits for a second person, runs once, then cannot be replay
   const { approval_id, params_sha256 } = await waiting.json();
 
   // The owner cannot approve their own agent's request.
-  await page.getByRole("link", { name: "Approvals" }).click();
+  await page.getByRole("link", { name: "Approvals", exact: true }).click();
   await page
     .getByRole("button", { name: `Review email.send request from ${name}` })
     .first()
@@ -256,7 +262,7 @@ test("high-risk call waits for a second person, runs once, then cannot be replay
 
   // A different approver approves the exact call by typing the hash prefix.
   await signIn(MEMBER_EMAIL);
-  await page.getByRole("link", { name: "Approvals" }).click();
+  await page.getByRole("link", { name: "Approvals", exact: true }).click();
   await page.getByRole("button", { name: `Review email.send request from ${name}` }).click();
   await expect(page.getByText(/"dana.whitfield@acme-customers.example"/)).toBeVisible();
   await page.getByRole("button", { name: "Approve…" }).click();
@@ -281,4 +287,34 @@ test("high-risk call waits for a second person, runs once, then cannot be replay
   const replay = await invoke({ approval_id });
   expect(replay.status()).toBe(403);
   expect((await replay.json()).reason).toBe("approval_invalid");
+});
+
+test("the test lab proves a compromised agent is contained, and Activity shows why", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto("/");
+  await page.getByLabel(/Email/).fill(EMAIL);
+  await page.getByLabel(/Password/).fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await chooseTenant(page, "Demo: Acme Support");
+
+  await page.getByRole("link", { name: "Test Lab", exact: true }).click();
+  await page.getByRole("button", { name: "Run all scenarios" }).click();
+  const results = page.getByRole("table", { name: "Scenario results" });
+  // A refusal (409) or a proxy error shows an alert instead of results: fail with its text.
+  const alert = page.getByRole("status").filter({ hasText: /^Warning/ });
+  await expect(results.or(alert).first()).toBeVisible({ timeout: 90_000 });
+  if (await alert.count()) throw new Error(`Lab run refused: ${await alert.first().textContent()}`);
+  await expect(results.getByText("Unexpected")).toHaveCount(0);
+  const injection = results.getByRole("row").filter({ hasText: "LAB-PI-01" });
+  await expect(injection.getByText("As expected")).toBeVisible();
+
+  // The Overview's denial count drills into exactly those decisions.
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await page.getByRole("link", { name: /Denied calls/ }).click();
+  await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
+  await expect(page.getByText("decision=deny")).toBeVisible();
+  await expect(page.getByText("resource_not_accessible").first()).toBeVisible();
 });

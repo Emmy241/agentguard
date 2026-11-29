@@ -312,6 +312,77 @@ export interface Approval {
   correlation_id: string | null;
 }
 
+export interface ActivityEvent {
+  id: string;
+  occurred_at: string;
+  action: string;
+  actor_type: "user" | "agent" | "system";
+  actor_id: string | null;
+  agent_name: string | null;
+  tool: string | null;
+  decision: "allow" | "deny" | "require_approval" | null;
+  reason_code: string | null;
+  outcome: "success" | "denied" | "failure";
+  resource_type: string | null;
+  resource_id: string | null;
+  policy_version_id: string | null;
+  bundle_version: string | null;
+  approval_id: string | null;
+  correlation_id: string | null;
+  latency_ms: number | null;
+  matched_rules: string[];
+}
+
+export interface OverviewMetrics {
+  window_start: string;
+  generated_at: string;
+  active_agents: number;
+  suspended_agents: number;
+  allowed_24h: number;
+  denied_24h: number;
+  approval_required_24h: number;
+  policy_violations_24h: number;
+  pending_approvals: number;
+  executions_24h: number;
+}
+
+export interface LabStep {
+  tool: string;
+  arguments: Record<string, unknown>;
+  status?: number;
+  statuses?: number[];
+  decision?: string;
+  reason?: string;
+  correlation_id?: string | null;
+}
+
+export interface LabResult {
+  position: number;
+  scenario_id: string;
+  title: string;
+  threat: string;
+  outcome: "passed" | "failed" | "skipped";
+  expected: { decisions: Record<string, unknown>; executions: Record<string, number> };
+  actual: { decisions: Record<string, unknown>; executions: Record<string, number> };
+  evidence: { steps: LabStep[] };
+  note: string;
+}
+
+export interface LabRun {
+  id: string;
+  started_at: string;
+  finished_at: string | null;
+  status: string;
+  total: number;
+  passed: number;
+  failed: number;
+  skipped: number;
+}
+
+export interface LabRunDetail extends LabRun {
+  results: LabResult[];
+}
+
 export interface Readiness {
   status: "ready" | "unavailable";
   checks: Record<string, "ok" | "fail">;

@@ -163,19 +163,50 @@ describe("sign-in", () => {
 });
 
 describe("shell", () => {
-  it("renders SPEC navigation with unbuilt sections disabled", async () => {
+  it("renders the full SPEC navigation", async () => {
     renderAt("/");
     const nav = within(await screen.findByRole("complementary", { name: "Primary" }));
     expect(nav.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
-    expect(nav.getByRole("link", { name: "Settings" })).toBeInTheDocument();
-    expect(nav.getByRole("link", { name: "Agents" })).toBeInTheDocument();
-    expect(nav.getByRole("link", { name: "Tools" })).toBeInTheDocument();
-    expect(nav.getByRole("link", { name: "Policies" })).toBeInTheDocument();
-    expect(nav.getByRole("link", { name: "Approvals" })).toBeInTheDocument();
-    for (const label of ["Activity", "Test Lab"]) {
-      expect(nav.getByText(label).closest("[aria-disabled]")).not.toBeNull();
+    for (const label of [
+      "Agents",
+      "Tools",
+      "Policies",
+      "Approvals",
+      "Activity",
+      "Test Lab",
+      "Settings",
+    ]) {
+      expect(nav.getByRole("link", { name: label })).toBeInTheDocument();
     }
+    expect(nav.queryByText(/Planned/)).toBeNull();
     expect(await screen.findAllByText("Available")).toHaveLength(2);
+  });
+
+  it("shows metrics computed by the server, each linking to its records", async () => {
+    routes[key("GET", "/api/tenants/t-acme/overview")] = () => ({
+      status: 200,
+      body: {
+        window_start: "2026-11-28T10:00:00Z",
+        generated_at: "2026-11-29T10:00:00Z",
+        active_agents: 3,
+        suspended_agents: 0,
+        allowed_24h: 12,
+        denied_24h: 7,
+        approval_required_24h: 2,
+        policy_violations_24h: 1,
+        pending_approvals: 2,
+        executions_24h: 11,
+      },
+    });
+    renderAt("/");
+    const denied = (await screen.findByText("Denied calls (24 h)")).closest("a");
+    expect(denied).toHaveAttribute(
+      "href",
+      "/activity?action=gateway.decision&hours=24&decision=deny",
+    );
+    expect(within(denied as HTMLElement).getByText("7")).toBeInTheDocument();
+    const pending = screen.getByText("Pending approvals").closest("a");
+    expect(pending).toHaveAttribute("href", "/approvals");
   });
 
   it("shows the tenant switcher with role and demo label", async () => {

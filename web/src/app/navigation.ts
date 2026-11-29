@@ -11,7 +11,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { label: "Tools", to: "/tools" },
   { label: "Policies", to: "/policies" },
   { label: "Approvals", to: "/approvals" },
-  { label: "Activity", milestone: "M6" },
-  { label: "Test Lab", milestone: "M6" },
+  { label: "Activity", to: "/activity" },
+  { label: "Test Lab", to: "/lab" },
   { label: "Settings", to: "/settings" },
 ];
