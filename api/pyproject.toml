@@ -19,6 +19,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "hypothesis>=6.140,<6.148",
+    "jsonschema>=4.23,<5",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
@@ -45,8 +46,8 @@ plugins = ["pydantic.mypy"]
 exclude = ["migrations/"]
 
 [[tool.mypy.overrides]]
-# `regex` ships no type stubs; it is used in one place (app/domain/arguments.py).
-module = ["regex"]
+# `regex` ships no type stubs (app/domain/arguments.py); nor does `jsonschema` (tests only).
+module = ["regex", "jsonschema"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -7,8 +7,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
+from app import audit
 from app.lab import runner
 from app.models import LabResult, LabRun
 from app.schemas import (
@@ -20,6 +22,7 @@ from app.schemas import (
 )
 from app.security.deps import DbDep, LabRunner, SettingsDep, TenantReader
 from app.services import activity as svc
+from app.services import finding_export
 
 router = APIRouter(prefix="/tenants/{tenant_id}", tags=["activity"])
 
@@ -137,3 +140,39 @@ def start_lab_run(
     except runner.LabUnavailableError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, exc.detail) from None
     return _detail(db, run)
+
+
+# --- Export ------------------------------------------------------------------------------
+
+
+@router.get(
+    "/export",
+    response_class=JSONResponse,
+    responses={200: {"description": "A finding-exchange v1 document, as a download"}},
+)
+def export_findings(
+    access: TenantReader,
+    db: DbDep,
+    format: Literal["finding-exchange-v1"],
+    run_id: uuid.UUID | None = None,
+    hours: Annotated[int, Query(ge=1, le=24 * 90)] = 24,
+) -> JSONResponse:
+    """Test Lab results (latest finished run, or `run_id`) and policy violations in the last
+    `hours`, in ControlRoom's finding-exchange v1 format. Audited."""
+    document = finding_export.export(db, access.tenant, run_id=run_id, hours=hours)
+    if document is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Lab run not found")
+    audit.record(
+        db,
+        action="findings.export",
+        actor_id=access.user.id,
+        tenant_id=access.tenant.id,
+        resource_type="lab_run",
+        resource_id=document["source"]["scope"]["details"]["lab_run_id"],
+        details={"format": format, "findings": len(document["findings"]), "hours": hours},
+    )
+    db.commit()
+    filename = f"agentguard-{access.tenant.slug}-findings.json"
+    return JSONResponse(
+        document, headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+    )

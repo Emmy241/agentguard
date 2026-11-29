@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 
 // The real stack through nginx. The journey grows with each milestone.
@@ -310,6 +311,17 @@ test("the test lab proves a compromised agent is contained, and Activity shows w
   await expect(results.getByText("Unexpected")).toHaveCount(0);
   const injection = results.getByRole("row").filter({ hasText: "LAB-PI-01" });
   await expect(injection.getByText("As expected")).toBeVisible();
+
+  // The same run, exported for ControlRoom (schema-validated in the API tests).
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("link", { name: "Download findings (finding-exchange v1)" }).click(),
+  ]);
+  const exported = JSON.parse(readFileSync(await download.path(), "utf-8"));
+  expect(exported.format).toBe("finding-exchange");
+  expect(exported.coverage.by_outcome.finding).toBe(0);
+  const pi = exported.findings.find((f: { rule_id: string }) => f.rule_id === "LAB-PI-01");
+  expect(pi.status).toBe("resolved");
 
   // The Overview's denial count drills into exactly those decisions.
   await page.getByRole("link", { name: "Overview", exact: true }).click();

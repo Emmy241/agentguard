@@ -72,11 +72,24 @@ function LabForTenant({ tenant }: { tenant: Tenant }) {
         provably means &ldquo;never ran&rdquo;. Lab agents are created for the run and revoked when
         it ends.
       </p>
-      {can(tenant, "lab.run") && (
-        <Button className="mt-4" onClick={() => void run()} disabled={busy}>
-          {busy ? "Running scenarios…" : "Run all scenarios"}
-        </Button>
-      )}
+      <div className="mt-4 flex flex-wrap items-center gap-4">
+        {can(tenant, "lab.run") && (
+          <Button onClick={() => void run()} disabled={busy}>
+            {busy ? "Running scenarios…" : "Run all scenarios"}
+          </Button>
+        )}
+        <a
+          href={`/api/tenants/${tenant.id}/export?format=finding-exchange-v1`}
+          download
+          className="text-sm underline"
+        >
+          Download findings (finding-exchange v1)
+        </a>
+      </div>
+      <p className="mt-1 text-xs text-muted">
+        The download holds the latest run&apos;s results and the last 24 hours of policy violations,
+        in the format ControlRoom imports. Every export is audited.
+      </p>
       {error && (
         <Alert tone="warning" className="mt-3">
           {error}

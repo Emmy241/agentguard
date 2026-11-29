@@ -158,6 +158,8 @@ ROUTES = [
     # Authorised callers reach the lab's preconditions, which this tenant does not meet
     # (no demo tools, no counter token): 409 proves the permission check passed.
     Route("POST", "/api/tenants/{t}/lab/runs", Permission.LAB_RUN, 409),
+    # --- export (M7) ---
+    Route("GET", "/api/tenants/{t}/export?format=finding-exchange-v1", Permission.TENANT_READ, 200),
 ]
 
 SNAPSHOT_SUFFIXES = (
@@ -366,7 +368,8 @@ def test_every_tenant_route_is_in_matrix(scenario: Scenario) -> None:
     covered = {
         (
             r.method,
-            r.path.replace("{t}", "{tenant_id}")
+            r.path.split("?")[0]
+            .replace("{t}", "{tenant_id}")
             .replace("{m}", "{user_id}")
             .replace("{a}", "{agent_id}")
             .replace("{p}", "{agent_id}")
