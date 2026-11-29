@@ -1,6 +1,12 @@
 # Limitations
 
-Updated every milestone. At M6:
+Updated every milestone. At M7:
+
+* **The finding export is a snapshot.** It holds the latest finished lab run (or a chosen one) and the policy violations from a window of 1 to 2,160 hours, capped at 2,000 findings, with truncation stated in the file. Lab agents are excluded from violations. Severities are technical, not business risk.
+* **The finding-exchange schema is drafted here, not in ControlRoom.** ControlRoom owns the contract but isn't built yet, so this repository holds the first copy. ControlRoom adopts it unchanged, and both repositories validate against identical copies.
+* **`scripts/demo.sh` needs bash, Python 3 and curl.** On Windows, run it from Git Bash or WSL. It never overwrites an existing `.env`.
+
+At M6:
 
 * **The lab needs the seeded demo setup.** It requires the demo tools (`customer.lookup`, `document.search`, `email.send`) enabled and an active policy, and otherwise refuses with `409`. Lab agents are real, revoked agents in the tenant's agent list, kept for the audit trail.
 * **The execution counter is per tenant.** Real traffic from the same tenant during a run would show up in the deltas and fail a scenario (a false alarm, never a false pass). Only one run per tenant can be in progress.

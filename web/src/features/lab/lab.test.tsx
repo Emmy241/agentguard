@@ -151,6 +151,15 @@ describe("test lab", () => {
     expect(await screen.findByText(/needs these enabled tools/)).toBeInTheDocument();
   });
 
+  it("offers the finding-exchange export to every member", async () => {
+    renderAt("/lab");
+    const link = await screen.findByRole("link", {
+      name: "Download findings (finding-exchange v1)",
+    });
+    expect(link).toHaveAttribute("href", "/api/tenants/t-acme/export?format=finding-exchange-v1");
+    expect(link).toHaveAttribute("download");
+  });
+
   it("hides the run button from members who cannot run the lab", async () => {
     routes["GET /api/tenants"] = () => ({
       status: 200,

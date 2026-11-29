@@ -65,6 +65,14 @@ When the decision is `require_approval`, the gateway stores an `approvals` row a
 
 `GET /activity` filters the append-only audit trail by action, decision, reason, agent, tool and time window. `GET /overview` counts agents, decisions, policy violations, executions and pending approvals. Each Overview tile links to the Activity filter that returns exactly the records it counted, and the tests assert those numbers are equal.
 
+## Finding export (M7)
+
+`GET /api/tenants/{t}/export?format=finding-exchange-v1` (permission `tenant.read`, audited as `findings.export`) builds a [finding-exchange v1](../contracts/finding-exchange/v1/README.md) document in `app/services/finding_export.py`:
+* Each lab scenario becomes a finding about the gateway: `open` if it failed, `resolved` if it was re-tested and held, `not_retested` if it was skipped.
+* Policy violations are grouped per agent, tool and deny rule.
+
+Only audited metadata leaves the system, because arguments are never stored. Display text is sanitised to the schema's title rules, and `test_finding_export.py` validates every exported document against the vendored schema.
+
 ## Readiness
 
 `/api/healthz` is liveness only. `/api/readyz` checks both PostgreSQL and OPA (`GET /health`), each with a short timeout, and returns 503 naming the failed dependency but no error details. A missing PDP makes the service not ready, because from M4 every gateway call would be denied.

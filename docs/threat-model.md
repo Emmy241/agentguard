@@ -42,6 +42,7 @@ Status shows when each control lands. ✅ means implemented and tested.
 | T18 | **Cross-tenant access by humans** | Tenant resolved from server-side membership only; non-members get 404 identical to a missing tenant; permissions per role, checked on every route; no API route creates tenants | ✅ M1 (`test_authz_matrix.py`: 36 routes × 7 caller types, no existence oracle, no mutation on denial, every route covered; guard mutation-tested) |
 | T19 | **Privilege escalation through the UI or request bodies** | Request models forbid unknown fields; role changes admin-only; last admin cannot be demoted or removed (row-locked); operator and approver are separate capability sets | ✅ M1 (`test_tenants.py`, `test_security_primitives.py`) |
 | T17 | **Supply-chain compromise of CI or images** | Actions pinned to SHAs, images to digests, lockfiles, Dependabot, OSV and Trivy | ✅ M0 (CI) |
+| T22 | **Data leaving through the finding export** | Export holds only audited metadata (arguments are never stored), no credentials or tool output; tenant-scoped with a 404 for others' runs; display text sanitised; a closed JSON Schema (no unknown fields, length caps, no NUL, ≤ 2,000 findings); every export audited | ✅ M7 (`test_finding_export.py`: schema validation, canary strings and key secret absent, tenant isolation, 11 schema-strictness cases, audit) |
 
 ## Assumptions
 

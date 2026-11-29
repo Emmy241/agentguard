@@ -11,7 +11,9 @@ AgentGuard is a security gateway for tool-using AI agents. Agents never call too
 
 The security claim never depends on the model behaving well. The test lab drives the gateway with an agent that obeys every instruction injected into the content it reads.
 
-> **Status: M6 (adversarial lab, Activity and Overview).** The Test Lab drives the real gateway over HTTP with an *assume-compromised* agent that obeys every instruction injected into the documents it reads. It runs 15 scenarios: prompt injection, unknown tools, cross-tenant access, policy bypass, revoked, suspended and expired keys, approval replay and tampering, and rate and timeout limits. Each scenario is judged by the gateway's decisions and, separately, by the tool services' own execution counter. Lab agents are revoked when the run ends. Hypothesis property suites (500 examples each in CI) check that generated hostile arguments never get past the server-side policy. Activity is a filterable view of the audit trail, and every Overview number is a count over stored records that links to exactly those records.
+> **Status: M7, release.** Every acceptance criterion is ticked, with evidence, in [docs/acceptance.md](docs/acceptance.md). `./scripts/demo.sh` runs the demo from a clean clone. Test Lab results and policy violations can be exported as `finding-exchange v1` for ControlRoom, validated against the [vendored contract schema](contracts/finding-exchange/v1/schema.json). For operating the stack, see the [operator guide](docs/operator-guide.md). For one attack followed end to end, see the [case study](docs/case-study.md).
+>
+> **Earlier, M6 (adversarial lab, Activity and Overview).** The Test Lab drives the real gateway over HTTP with an *assume-compromised* agent that obeys every instruction injected into the documents it reads. It runs 15 scenarios: prompt injection, unknown tools, cross-tenant access, policy bypass, revoked, suspended and expired keys, approval replay and tampering, and rate and timeout limits. Each scenario is judged by the gateway's decisions and, separately, by the tool services' own execution counter. Lab agents are revoked when the run ends. Hypothesis property suites (500 examples each in CI) check that generated hostile arguments never get past the server-side policy. Activity is a filterable view of the audit trail, and every Overview number is a count over stored records that links to exactly those records.
 >
 > **Earlier, M5 (approvals).** A high-risk call returns `202` with an `approval_id` bound to the agent, tool version, exact arguments (hash), resource and expiry. A different person (never the agent's owner) approves by typing the hash prefix. The agent repeats the identical call once; replays, changed arguments, expired or cancelled approvals and new tool versions are all rejected.
 >
@@ -33,9 +35,23 @@ browser ──▶ web (nginx) ──▶ api (FastAPI: management /api, gateway /
 
 Only `web` publishes a port, bound to `127.0.0.1`. OPA and the tool services sit on internal networks that have no internet access and that only the API joins. See [docs/architecture.md](docs/architecture.md) and the [threat model](docs/threat-model.md).
 
+## Screenshots
+
+| Test Lab: a compromised agent, contained | Overview: every number links to its records |
+|---|---|
+| ![Test Lab results: 14 scenarios as expected, 1 not run](docs/screenshots/test-lab.png) | ![Overview metrics](docs/screenshots/overview.png) |
+| **Activity: denied decisions with reasons and rules** | **Policies: immutable versions with simulation** |
+| ![Activity filtered to denials](docs/screenshots/activity.png) | ![Policy versions](docs/screenshots/policies.png) |
+
 ## Quick start
 
-You need Docker with Compose v2.
+You need Docker with Compose v2, plus Python 3 to generate secrets.
+
+```bash
+./scripts/demo.sh     # creates .env if missing, builds, waits for readiness, seeds demo tenants
+```
+
+Or step by step:
 
 ```bash
 cp .env.example .env
