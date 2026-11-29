@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 // The real stack through nginx. The journey grows with each milestone.
 // Required env: E2E_EMAIL / E2E_PASSWORD (admin of a tenant), E2E_MEMBER_EMAIL (another user).
@@ -10,6 +10,16 @@ function requireEnv(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} must be set for the e2e smoke test`);
   return value;
+}
+
+/** Waits until the Overview shows a tenant (the tenant list has loaded), switches if the user
+ * belongs to several, then waits for the chosen tenant's metrics region. The switcher's options
+ * are always in the banner, so only the Overview proves which tenant is current. */
+async function chooseTenant(page: Page, name: string) {
+  await expect(page.getByRole("region", { name: /^(CI tenant|Demo: .+)$/ })).toBeVisible();
+  const switcher = page.getByRole("combobox", { name: "Tenant" });
+  if ((await switcher.count()) > 0) await switcher.selectOption({ label: name });
+  await expect(page.getByRole("region", { name })).toBeVisible();
 }
 
 test("sign in, check status, manage a member, read the audit trail, sign out", async ({ page }) => {
@@ -169,8 +179,7 @@ test("draft a policy, simulate it, then activate it with the typed version", asy
   await page.getByLabel(/Email/).fill(EMAIL);
   await page.getByLabel(/Password/).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("combobox", { name: "Tenant" }).selectOption({ label: "CI tenant" });
-  await expect(page.getByRole("region", { name: "CI tenant" })).toBeVisible();
+  await chooseTenant(page, "CI tenant");
   await page.getByRole("link", { name: "Policies", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Policies" })).toBeVisible();
 
@@ -212,13 +221,7 @@ test("high-risk call waits for a second person, runs once, then cannot be replay
     await page.getByLabel(/Password/).fill(PASSWORD);
     await page.getByRole("button", { name: "Sign in" }).click();
     await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-    // A member of several tenants gets a switcher; a member of one sees its name.
-    const switcher = page.getByRole("combobox", { name: "Tenant" });
-    if ((await switcher.count()) > 0) {
-      await switcher.selectOption({ label: "Demo: Acme Support" });
-    }
-    // The switcher's options are always in the banner; the Overview names the current tenant.
-    await expect(page.getByRole("region", { name: "Demo: Acme Support" })).toBeVisible();
+    await chooseTenant(page, "Demo: Acme Support");
   };
 
   // The agent owner registers an email-capable support agent.
@@ -295,17 +298,15 @@ test("the test lab proves a compromised agent is contained, and Activity shows w
   await page.getByLabel(/Password/).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
-  const switcher = page.getByRole("combobox", { name: "Tenant" });
-  if ((await switcher.count()) > 0) {
-    await switcher.selectOption({ label: "Demo: Acme Support" });
-  }
-  // The switcher's options are always in the banner; the Overview names the current tenant.
-  await expect(page.getByRole("region", { name: "Demo: Acme Support" })).toBeVisible();
+  await chooseTenant(page, "Demo: Acme Support");
 
   await page.getByRole("link", { name: "Test Lab", exact: true }).click();
   await page.getByRole("button", { name: "Run all scenarios" }).click();
   const results = page.getByRole("table", { name: "Scenario results" });
-  await expect(results).toBeVisible({ timeout: 90_000 });
+  // A refusal (409) or a proxy error shows an alert instead of results: fail with its text.
+  const alert = page.getByRole("status").filter({ hasText: /^Warning/ });
+  await expect(results.or(alert).first()).toBeVisible({ timeout: 90_000 });
+  if (await alert.count()) throw new Error(`Lab run refused: ${await alert.first().textContent()}`);
   await expect(results.getByText("Unexpected")).toHaveCount(0);
   const injection = results.getByRole("row").filter({ hasText: "LAB-PI-01" });
   await expect(injection.getByText("As expected")).toBeVisible();
