@@ -159,3 +159,28 @@ describe("policies", () => {
     expect(calls.some((c) => c.key === `POST ${BASE}`)).toBe(false);
   });
 });
+
+describe("version panel", () => {
+  it("shows exactly one version panel after a draft is saved and another is selected", async () => {
+    let list: unknown[] = [ACTIVE];
+    routes[`GET ${BASE}`] = () => ({ status: 200, body: list });
+    routes[`POST ${BASE}`] = () => {
+      list = [DRAFT, ACTIVE];
+      return { status: 201, body: DRAFT };
+    };
+    const { container } = renderAt("/policies");
+    await screen.findByRole("heading", { name: "Version 1" });
+    const user = userEvent.setup();
+    const form = screen.getByRole("form", { name: "New draft" });
+    await user.click(within(form).getByRole("button", { name: "Save draft" }));
+    await screen.findByRole("heading", { name: "Version 2" });
+    const panels = () =>
+      [...container.querySelectorAll("main section h2")]
+        .map((h) => h.textContent)
+        .filter((t) => t?.startsWith("Version "));
+    expect(panels()).toEqual(["Version 2"]);
+    await user.click(screen.getByRole("button", { name: /^v1/ }));
+    await screen.findByRole("heading", { name: "Version 1" });
+    expect(panels()).toEqual(["Version 1"]);
+  });
+});

@@ -26,7 +26,7 @@ test("sign in, check status, manage a member, read the audit trail, sign out", a
   const status = page.getByRole("region", { name: "System status" });
   await expect(status.getByText("Available")).toHaveCount(2);
 
-  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   const form = page.getByRole("form", { name: "Add member" });
   await form.getByLabel(/Member email/).fill(MEMBER_EMAIL);
@@ -76,7 +76,7 @@ test("register an agent, issue a key, use it, suspend, resume and revoke", async
   await page.getByLabel(/Email/).fill(EMAIL);
   await page.getByLabel(/Password/).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("link", { name: "Agents" }).click();
+  await page.getByRole("link", { name: "Agents", exact: true }).click();
 
   const name = `e2e-bot-${Date.now().toString(36)}`;
   const form = page.getByRole("form", { name: "Register agent" });
@@ -124,7 +124,7 @@ test("register a tool, version it, reject unsafe metadata, disable it", async ({
   await page.getByLabel(/Email/).fill(EMAIL);
   await page.getByLabel(/Password/).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByRole("link", { name: "Tools" }).click();
+  await page.getByRole("link", { name: "Tools", exact: true }).click();
 
   const name = `lookup.e2e${Date.now().toString(36)}`;
   const form = page.getByRole("form", { name: "Register tool" });
@@ -170,7 +170,8 @@ test("draft a policy, simulate it, then activate it with the typed version", asy
   await page.getByLabel(/Password/).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.getByRole("combobox", { name: "Tenant" }).selectOption({ label: "CI tenant" });
-  await page.getByRole("link", { name: "Policies" }).click();
+  await expect(page.getByRole("region", { name: "CI tenant" })).toBeVisible();
+  await page.getByRole("link", { name: "Policies", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Policies" })).toBeVisible();
 
   const draft = page.getByRole("form", { name: "New draft" });
@@ -183,8 +184,9 @@ test("draft a policy, simulate it, then activate it with the typed version", asy
   await draft.getByLabel("Note").fill(note);
   await draft.getByRole("button", { name: "Save draft" }).click();
 
-  const version = page.getByRole("region", { name: /^Version \d+$/ });
-  await expect(version).toContainText(note);
+  // The page may also show the currently active version; find ours by its unique note.
+  const version = page.getByRole("region", { name: /^Version \d+$/ }).filter({ hasText: note });
+  await expect(version).toBeVisible();
   const heading = (await version.getByRole("heading").first().textContent()) ?? "";
   const number = heading.replace(/\D/g, "");
 
@@ -215,12 +217,13 @@ test("high-risk call waits for a second person, runs once, then cannot be replay
     if ((await switcher.count()) > 0) {
       await switcher.selectOption({ label: "Demo: Acme Support" });
     }
-    await expect(page.getByRole("banner")).toContainText("Demo: Acme Support");
+    // The switcher's options are always in the banner; the Overview names the current tenant.
+    await expect(page.getByRole("region", { name: "Demo: Acme Support" })).toBeVisible();
   };
 
   // The agent owner registers an email-capable support agent.
   await signIn(EMAIL);
-  await page.getByRole("link", { name: "Agents" }).click();
+  await page.getByRole("link", { name: "Agents", exact: true }).click();
   const name = `mail-bot-${Date.now().toString(36)}`;
   const form = page.getByRole("form", { name: "Register agent" });
   await form.getByLabel(/^Name/).fill(name);
@@ -246,7 +249,7 @@ test("high-risk call waits for a second person, runs once, then cannot be replay
   const { approval_id, params_sha256 } = await waiting.json();
 
   // The owner cannot approve their own agent's request.
-  await page.getByRole("link", { name: "Approvals" }).click();
+  await page.getByRole("link", { name: "Approvals", exact: true }).click();
   await page
     .getByRole("button", { name: `Review email.send request from ${name}` })
     .first()
@@ -256,7 +259,7 @@ test("high-risk call waits for a second person, runs once, then cannot be replay
 
   // A different approver approves the exact call by typing the hash prefix.
   await signIn(MEMBER_EMAIL);
-  await page.getByRole("link", { name: "Approvals" }).click();
+  await page.getByRole("link", { name: "Approvals", exact: true }).click();
   await page.getByRole("button", { name: `Review email.send request from ${name}` }).click();
   await expect(page.getByText(/"dana.whitfield@acme-customers.example"/)).toBeVisible();
   await page.getByRole("button", { name: "Approve…" }).click();
@@ -299,7 +302,7 @@ test("the test lab proves a compromised agent is contained, and Activity shows w
   // The switcher's options are always in the banner; the Overview names the current tenant.
   await expect(page.getByRole("region", { name: "Demo: Acme Support" })).toBeVisible();
 
-  await page.getByRole("link", { name: "Test Lab" }).click();
+  await page.getByRole("link", { name: "Test Lab", exact: true }).click();
   await page.getByRole("button", { name: "Run all scenarios" }).click();
   const results = page.getByRole("table", { name: "Scenario results" });
   await expect(results).toBeVisible({ timeout: 90_000 });
@@ -308,7 +311,7 @@ test("the test lab proves a compromised agent is contained, and Activity shows w
   await expect(injection.getByText("As expected")).toBeVisible();
 
   // The Overview's denial count drills into exactly those decisions.
-  await page.getByRole("link", { name: "Overview" }).click();
+  await page.getByRole("link", { name: "Overview", exact: true }).click();
   await page.getByRole("link", { name: /Denied calls/ }).click();
   await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
   await expect(page.getByText("decision=deny")).toBeVisible();
