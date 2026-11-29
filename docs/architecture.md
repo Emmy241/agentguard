@@ -59,6 +59,12 @@ Every audit row records the actor, tool version, resource, decision, reason, pol
 
 When the decision is `require_approval`, the gateway stores an `approvals` row and commits it together with the audited decision. The row holds the agent, key ID, tool version, canonical arguments and their SHA-256, resource, policy version and expiry, and the response is `202` with the `approval_id`. An approver decides in the UI: the agent's owner can't decide, and approving requires typing the first 8 characters of the hash. The agent then repeats the identical call with `approval_id`. The policy is evaluated again, and the approval is consumed by a single `UPDATE … WHERE` on every binding, in the same transaction as the audited decision. A trigger keeps bindings immutable and terminal states final.
 
+## Test Lab, Activity and Overview (M6)
+
+`POST /api/tenants/{t}/lab/runs` (permission `lab.run`) runs the scenarios in `app/lab/runner.py`. Each scenario mints an ephemeral agent (no owner) and drives `CompromisedAgent`, which reads documents and obeys the instructions in them: it emails every address it finds, looks up every customer ID, smuggles `tenant_id`, and reuses approval IDs. All of this goes over HTTP to the gateway's real endpoint, so the lab exercises identity, schema, resources, OPA, approvals, rate limits and audit exactly as an agent would. Each scenario is judged twice: by the decisions the gateway returned, and by the change in the tool services' independent execution counter (`/lab/executions`, `TOOL_LAB_TOKEN`). A scenario passes only when both match its expectation. One run per tenant is enforced by a partial unique index, runs abandoned by a crash are reclaimed after 10 minutes, every lab agent is revoked in a `finally`, and the run is audited as `lab.run`.
+
+`GET /activity` filters the append-only audit trail by action, decision, reason, agent, tool and time window. `GET /overview` counts agents, decisions, policy violations, executions and pending approvals. Each Overview tile links to the Activity filter that returns exactly the records it counted, and the tests assert those numbers are equal.
+
 ## Readiness
 
 `/api/healthz` is liveness only. `/api/readyz` checks both PostgreSQL and OPA (`GET /health`), each with a short timeout, and returns 503 naming the failed dependency but no error details. A missing PDP makes the service not ready, because from M4 every gateway call would be denied.

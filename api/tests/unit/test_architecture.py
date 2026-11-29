@@ -14,7 +14,9 @@ from pathlib import Path
 APP = Path(__file__).resolve().parents[2] / "app"
 
 TOOL_CLIENT_ALLOWED = {"services/gateway.py", "main.py"}  # main only constructs it
-HTTP_ALLOWED = {"adapters/client.py", "pdp/client.py"}
+HTTP_ALLOWED = {"adapters/client.py", "pdp/client.py", "lab/runner.py"}
+# main.py only annotates the injected lab clients; it never sends a request itself.
+HTTP_TYPE_ONLY = {"main.py"}
 
 
 def _imports(path: Path) -> set[str]:
@@ -59,7 +61,7 @@ def test_no_other_module_makes_http_requests() -> None:
         name
         for name, imports in _sources()
         if any(i.split(".")[0] in {"httpx", "requests", "urllib3", "aiohttp"} for i in imports)
-        and name not in HTTP_ALLOWED
+        and name not in HTTP_ALLOWED | HTTP_TYPE_ONLY
     ]
     assert offenders == []
 

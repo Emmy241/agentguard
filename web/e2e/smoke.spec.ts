@@ -169,7 +169,7 @@ test("draft a policy, simulate it, then activate it with the typed version", asy
   await page.getByLabel(/Email/).fill(EMAIL);
   await page.getByLabel(/Password/).fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByLabel("Tenant").selectOption({ label: "CI tenant" });
+  await page.getByRole("combobox", { name: "Tenant" }).selectOption({ label: "CI tenant" });
   await page.getByRole("link", { name: "Policies" }).click();
   await expect(page.getByRole("heading", { name: "Policies" })).toBeVisible();
 
@@ -281,4 +281,36 @@ test("high-risk call waits for a second person, runs once, then cannot be replay
   const replay = await invoke({ approval_id });
   expect(replay.status()).toBe(403);
   expect((await replay.json()).reason).toBe("approval_invalid");
+});
+
+test("the test lab proves a compromised agent is contained, and Activity shows why", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto("/");
+  await page.getByLabel(/Email/).fill(EMAIL);
+  await page.getByLabel(/Password/).fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  const switcher = page.getByRole("combobox", { name: "Tenant" });
+  if ((await switcher.count()) > 0) {
+    await switcher.selectOption({ label: "Demo: Acme Support" });
+  }
+  // The switcher's options are always in the banner; the Overview names the current tenant.
+  await expect(page.getByRole("region", { name: "Demo: Acme Support" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Test Lab" }).click();
+  await page.getByRole("button", { name: "Run all scenarios" }).click();
+  const results = page.getByRole("table", { name: "Scenario results" });
+  await expect(results).toBeVisible({ timeout: 90_000 });
+  await expect(results.getByText("Unexpected")).toHaveCount(0);
+  const injection = results.getByRole("row").filter({ hasText: "LAB-PI-01" });
+  await expect(injection.getByText("As expected")).toBeVisible();
+
+  // The Overview's denial count drills into exactly those decisions.
+  await page.getByRole("link", { name: "Overview" }).click();
+  await page.getByRole("link", { name: /Denied calls/ }).click();
+  await expect(page.getByRole("heading", { name: "Activity" })).toBeVisible();
+  await expect(page.getByText("decision=deny")).toBeVisible();
+  await expect(page.getByText("resource_not_accessible").first()).toBeVisible();
 });

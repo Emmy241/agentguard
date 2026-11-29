@@ -154,6 +154,20 @@ class Settings(BaseSettings):
             raise ValueError("every tool token must be distinct")
         return self
 
+    # Test Lab (M6). The lab drives the real gateway over HTTP as an agent would, and reads
+    # the tool services' independent execution counter with its own token.
+    lab_gateway_url: str = "http://127.0.0.1:8000"
+    tool_lab_token: SecretStr | None = Field(
+        default=None,
+        min_length=32,
+        validation_alias=AliasChoices("AGENTGUARD_TOOL_LAB_TOKEN", "TOOL_LAB_TOKEN"),
+    )
+
+    @field_validator("lab_gateway_url")
+    @classmethod
+    def _plain_lab_url(cls, value: str) -> str:
+        return _check_service_url(value)
+
     # Approvals (ADR-003): how long a request stays usable after it is raised.
     approval_ttl_minutes: int = Field(default=15, ge=1, le=60)
 

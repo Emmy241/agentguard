@@ -386,6 +386,51 @@ class Approval(Base):
     agent: Mapped[Agent] = relationship(lazy="joined")
 
 
+class LabRun(Base):
+    """One Test Lab run: scenarios executed through the real gateway by ephemeral agents."""
+
+    __tablename__ = "lab_runs"
+    __table_args__ = (
+        Index(
+            "ux_lab_runs_one_running",
+            "tenant_id",
+            unique=True,
+            postgresql_where=text("status = 'running'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    started_by: Mapped[uuid.UUID | None] = mapped_column()
+    started_at: Mapped[datetime] = _created_at()
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="running")
+    total: Mapped[int] = mapped_column(nullable=False, default=0)
+    passed: Mapped[int] = mapped_column(nullable=False, default=0)
+    failed: Mapped[int] = mapped_column(nullable=False, default=0)
+    skipped: Mapped[int] = mapped_column(nullable=False, default=0)
+
+
+class LabResult(Base):
+    __tablename__ = "lab_results"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("lab_runs.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    position: Mapped[int] = mapped_column(nullable=False)
+    scenario_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    threat: Mapped[str] = mapped_column(String(200), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)  # passed|failed|skipped
+    expected: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    actual: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    evidence: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    note: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+
+
 class ActorType(StrEnum):
     USER = "user"
     AGENT = "agent"

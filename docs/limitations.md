@@ -1,6 +1,12 @@
 # Limitations
 
-Updated every milestone. At M5:
+Updated every milestone. At M6:
+
+* **The lab needs the seeded demo setup.** It requires the demo tools (`customer.lookup`, `document.search`, `email.send`) enabled and an active policy, and otherwise refuses with `409`. Lab agents are real, revoked agents in the tenant's agent list, kept for the audit trail.
+* **The execution counter is per tenant.** Real traffic from the same tenant during a run would show up in the deltas and fail a scenario (a false alarm, never a false pass). Only one run per tenant can be in progress.
+* **LAB-APR-03 (expired approval) isn't run live**, because it would mean waiting out the TTL. `test_approvals.py::test_expired_approval_is_rejected` covers it with a controlled clock. Scenarios that approve are skipped when the runner can't decide approvals.
+* **The lab is deterministic, not an LLM.** The compromised agent is a scripted worst case that obeys everything it reads. It shows that the gateway contains an agent like that, not how any particular model behaves.
+* **Activity returns at most 500 events per query, and the window is at most 90 days.** There's no pagination yet.
 
 * **Approvers see the exact arguments.** Members who can decide approvals see them, because the decision must be informed. Other members see only the hash. The audit trail never stores argument values.
 * **Approvals expire after 15 minutes by default** (`AGENTGUARD_APPROVAL_TTL_MINUTES`, 1–60). There are no notifications: approvers watch the queue.

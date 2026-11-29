@@ -21,7 +21,7 @@ from typing import Any
 import httpx
 import pytest
 
-from app.models import Agent, Permission, TenantRole
+from app.models import Agent, LabRun, Permission, TenantRole
 from app.services import approvals as approval_service
 from tests.integration.conftest import Actor, World
 
@@ -34,7 +34,8 @@ EMPTY_PARAMS_SHA256 = hashlib.sha256(b"{}").hexdigest()
 class Route:
     method: str
     # {t} tenant, {m} member, {a} active agent, {c} its credential, {p} paused agent,
-    # {o} enabled tool, {x} disabled tool, {d} draft policy version, {q} pending approval
+    # {o} enabled tool, {x} disabled tool, {d} draft policy version, {q} pending approval,
+    # {r} lab run
     path: str
     permission: Permission
     ok_status: int
@@ -149,6 +150,14 @@ ROUTES = [
         {"confirm": EMPTY_PARAMS_SHA256[:8]},
     ),
     Route("POST", "/api/tenants/{t}/approvals/{q}/deny", Permission.APPROVALS_DECIDE, 200, {}),
+    # --- activity, overview, lab (M6) ---
+    Route("GET", "/api/tenants/{t}/activity", Permission.TENANT_READ, 200),
+    Route("GET", "/api/tenants/{t}/overview", Permission.TENANT_READ, 200),
+    Route("GET", "/api/tenants/{t}/lab/runs", Permission.TENANT_READ, 200),
+    Route("GET", "/api/tenants/{t}/lab/runs/{r}", Permission.TENANT_READ, 200),
+    # Authorised callers reach the lab's preconditions, which this tenant does not meet
+    # (no demo tools, no counter token): 409 proves the permission check passed.
+    Route("POST", "/api/tenants/{t}/lab/runs", Permission.LAB_RUN, 409),
 ]
 
 SNAPSHOT_SUFFIXES = (
@@ -182,6 +191,7 @@ class Scenario:
     disabled_tool_id: str
     draft_policy_id: str
     approval_id: str
+    lab_run_id: str
     world: World
 
 
@@ -242,6 +252,10 @@ def scenario(world: World) -> Scenario:
         )
         db.commit()
         approval_id = str(approval.id)
+        lab_run = LabRun(tenant_id=uuid.UUID(str(tenant.id)), status="finished")
+        db.add(lab_run)
+        db.commit()
+        lab_run_id = str(lab_run.id)
     return Scenario(
         members,
         outsider,
@@ -256,6 +270,7 @@ def scenario(world: World) -> Scenario:
         off["id"],
         policy["id"],
         approval_id,
+        lab_run_id,
         world,
     )
 
@@ -271,6 +286,7 @@ def _format(s: Scenario, template: str, tenant_id: str | None = None) -> str:
         x=s.disabled_tool_id,
         d=s.draft_policy_id,
         q=s.approval_id,
+        r=s.lab_run_id,
     )
 
 
@@ -358,7 +374,8 @@ def test_every_tenant_route_is_in_matrix(scenario: Scenario) -> None:
             .replace("{o}", "{tool_id}")
             .replace("{x}", "{tool_id}")
             .replace("{d}", "{version_id}")
-            .replace("{q}", "{approval_id}"),
+            .replace("{q}", "{approval_id}")
+            .replace("{r}", "{run_id}"),
         )
         for r in ROUTES
     }

@@ -8,6 +8,7 @@ from typing import Any
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from sqlalchemy import select
 
 from app.adapters.client import ToolClient
@@ -18,7 +19,7 @@ from app.main import create_app
 from app.models import AuditEvent, Tenant
 from app.pdp.client import OpaClient
 from tests.integration.conftest import Actor, World
-from tests.integration.live_services import ToolServer
+from tests.integration.live_services import LAB_TOKEN, ToolServer
 
 INVOKE = "/gateway/v1/invoke"
 SUPPORT_SCOPES = ["customers:read", "documents:read", "email:send", "tickets:create"]
@@ -105,7 +106,12 @@ def gateway_app(pg_settings: Settings, database: Database, opa_url: str, tool_ur
     # A generous OPA timeout: tests here exercise the pipeline under parallel load, not OPA
     # latency. Fail-closed on timeouts and outages has its own tests.
     settings = pg_settings.model_copy(
-        update={"opa_url": opa_url, "tool_services_url": tool_url, "opa_timeout_ms": 2_000}
+        update={
+            "opa_url": opa_url,
+            "tool_services_url": tool_url,
+            "opa_timeout_ms": 2_000,
+            "tool_lab_token": SecretStr(LAB_TOKEN),
+        }
     )
     return create_app(
         settings, database=database, pdp=OpaClient(settings), tool_client=ToolClient(settings)

@@ -1,6 +1,104 @@
 import { useEffect, useState } from "react";
-import { ApiError, apiGet, formatTimestamp, type Readiness } from "../../api/client";
+import { Link } from "react-router";
+import {
+  ApiError,
+  apiGet,
+  formatTimestamp,
+  type OverviewMetrics,
+  type Readiness,
+  type Tenant,
+} from "../../api/client";
+import { useResource } from "../../api/useResource";
+import { DemoBadge } from "../../components/RoleBadge";
 import { StatusBadge } from "../../components/StatusBadge";
+import { ErrorState, LoadingRows } from "../../components/States";
+import { useTenant } from "../tenants/TenantProvider";
+
+const DECISIONS = "/activity?action=gateway.decision&hours=24&decision=";
+
+/** Every tile is a count over stored records and links to exactly those records. */
+const TILES: { metric: keyof OverviewMetrics; label: string; to: string; hint: string }[] = [
+  {
+    metric: "active_agents",
+    label: "Active agents",
+    to: "/agents",
+    hint: "Agents that can call the gateway",
+  },
+  {
+    metric: "denied_24h",
+    label: "Denied calls (24 h)",
+    to: `${DECISIONS}deny`,
+    hint: "Gateway decisions: deny",
+  },
+  {
+    metric: "pending_approvals",
+    label: "Pending approvals",
+    to: "/approvals",
+    hint: "Waiting for a decision",
+  },
+  {
+    metric: "policy_violations_24h",
+    label: "Policy violations (24 h)",
+    to: "/activity?action=gateway.decision&hours=24&decision=deny&reason=policy_denied",
+    hint: "Calls an explicit deny rule stopped",
+  },
+  {
+    metric: "allowed_24h",
+    label: "Allowed calls (24 h)",
+    to: `${DECISIONS}allow`,
+    hint: "Gateway decisions: allow",
+  },
+  {
+    metric: "approval_required_24h",
+    label: "Held for approval (24 h)",
+    to: `${DECISIONS}require_approval`,
+    hint: "High-risk calls that did not run",
+  },
+  {
+    metric: "executions_24h",
+    label: "Tool executions (24 h)",
+    to: "/activity?action=gateway.execution&reason=executed&hours=24",
+    hint: "Calls that actually ran",
+  },
+];
+
+function Metrics({ tenant }: { tenant: Tenant }) {
+  const [metrics] = useResource<OverviewMetrics>(`/api/tenants/${tenant.id}/overview`);
+  return (
+    <section aria-labelledby="metrics-heading" className="mt-6">
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 id="metrics-heading" className="text-base font-semibold">
+          {tenant.name}
+        </h2>
+        {tenant.is_demo && <DemoBadge />}
+      </div>
+      {metrics.kind === "loading" && <LoadingRows label="Loading metrics" rows={2} />}
+      {metrics.kind === "error" && <ErrorState error={metrics.error} />}
+      {metrics.kind === "ok" && (
+        <>
+          <ul className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {TILES.map((t) => (
+              <li key={t.metric}>
+                <Link
+                  to={t.to}
+                  className="block rounded-md border border-border bg-surface p-4 hover:bg-surface-muted"
+                >
+                  <div className="text-sm text-muted">{t.label}</div>
+                  <div className="mt-1 text-2xl font-semibold">{String(metrics.data[t.metric])}</div>
+                  <div className="mt-1 text-xs text-muted">{t.hint}</div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs text-muted">
+            Counted from the audit trail, agents and approvals since{" "}
+            {formatTimestamp(metrics.data.window_start)}. Each number links to its records.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
 
 type State =
   | { kind: "loading" }
@@ -13,6 +111,7 @@ const CHECK_LABELS: Record<string, string> = {
 };
 
 export function Overview() {
+  const { current } = useTenant();
   const [state, setState] = useState<State>({ kind: "loading" });
 
   useEffect(() => {
@@ -33,9 +132,9 @@ export function Overview() {
     <>
       <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Overview</h1>
       <p className="mt-1 text-sm text-muted">
-        Platform status. Approval queues, activity and decision metrics become available in later
-        milestones.
+        What the gateway decided, and whether the platform can decide at all.
       </p>
+      {current && <Metrics key={current.id} tenant={current} />}
 
       <section
         aria-labelledby="status-heading"
