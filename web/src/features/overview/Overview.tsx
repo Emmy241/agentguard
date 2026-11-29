@@ -84,7 +84,9 @@ function Metrics({ tenant }: { tenant: Tenant }) {
                   className="block rounded-md border border-border bg-surface p-4 hover:bg-surface-muted"
                 >
                   <div className="text-sm text-muted">{t.label}</div>
-                  <div className="mt-1 text-2xl font-semibold">{String(metrics.data[t.metric])}</div>
+                  <div className="mt-1 text-2xl font-semibold">
+                    {String(metrics.data[t.metric])}
+                  </div>
                   <div className="mt-1 text-xs text-muted">{t.hint}</div>
                 </Link>
               </li>
