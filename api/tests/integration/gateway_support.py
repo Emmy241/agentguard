@@ -102,7 +102,11 @@ class Gateway:
 
 
 def gateway_app(pg_settings: Settings, database: Database, opa_url: str, tool_url: str) -> Any:
-    settings = pg_settings.model_copy(update={"opa_url": opa_url, "tool_services_url": tool_url})
+    # A generous OPA timeout: tests here exercise the pipeline under parallel load, not OPA
+    # latency. Fail-closed on timeouts and outages has its own tests.
+    settings = pg_settings.model_copy(
+        update={"opa_url": opa_url, "tool_services_url": tool_url, "opa_timeout_ms": 2_000}
+    )
     return create_app(
         settings, database=database, pdp=OpaClient(settings), tool_client=ToolClient(settings)
     )

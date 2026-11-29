@@ -85,6 +85,9 @@ function DestructiveDialogBody({ title, confirmLabel, endpoint, onDone, onCancel
               </code>
             ))}
           </p>
+          {impact.pending_approvals_cancelled > 0 && (
+            <p>{impact.pending_approvals_cancelled} open approval request(s) will be cancelled.</p>
+          )}
           <p>
             {impact.reversible
               ? "This can be undone by resuming the agent."

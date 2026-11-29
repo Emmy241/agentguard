@@ -94,6 +94,7 @@ def invoke(
         tool_name=body.tool,
         arguments=body.arguments,
         approval_id=body.approval_id,
+        approval_ttl_minutes=request.app.state.settings.approval_ttl_minutes,
     )
     return JSONResponse(
         result.body, status_code=result.status, headers={"X-Correlation-ID": correlation_id}

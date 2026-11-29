@@ -30,6 +30,7 @@ from app.models import (
     User,
 )
 from app.security import agent_keys
+from app.services import approvals
 
 
 class NotFoundError(Exception):
@@ -281,6 +282,7 @@ class ImpactReport:
     reversible: bool
     confirm_with: str
     applied: bool
+    approvals_cancelled: int = 0
 
 
 def _check_confirmation(confirm: str | None, expected: str, hint: str) -> None:
@@ -294,10 +296,12 @@ def suspend(
     if agent.status is not AgentStatus.ACTIVE:
         raise ConflictError(f"Only an active agent can be suspended (status: {agent.status})")
     affected = [c.key_id for c in _active_credentials(db, agent)]
-    report = ImpactReport("agent.suspend", agent, affected, True, agent.name, not dry_run)
+    pending = len(approvals.open_for_agent(db, agent))
+    report = ImpactReport("agent.suspend", agent, affected, True, agent.name, not dry_run, pending)
     if dry_run:
         return report
     _check_confirmation(confirm, agent.name, "type the agent's name")
+    approvals.cancel_for_agent(db, actor=actor, agent=agent, why="agent suspended")
     agent.status = AgentStatus.SUSPENDED
     agent.status_reason = reason or None
     agent.status_changed_at = _now()
@@ -340,10 +344,12 @@ def revoke_agent(
         raise ConflictError("The agent is already revoked")
     open_creds = [c for c in credentials_for(db, agent) if c.revoked_at is None]
     affected = [c.key_id for c in open_creds]
-    report = ImpactReport("agent.revoke", agent, affected, False, agent.name, not dry_run)
+    pending = len(approvals.open_for_agent(db, agent))
+    report = ImpactReport("agent.revoke", agent, affected, False, agent.name, not dry_run, pending)
     if dry_run:
         return report
     _check_confirmation(confirm, agent.name, "type the agent's name")
+    approvals.cancel_for_agent(db, actor=actor, agent=agent, why="agent revoked")
     now = _now()
     for cred in open_creds:
         cred.revoked_at = now

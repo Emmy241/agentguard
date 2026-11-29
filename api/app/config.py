@@ -154,6 +154,9 @@ class Settings(BaseSettings):
             raise ValueError("every tool token must be distinct")
         return self
 
+    # Approvals (ADR-003): how long a request stays usable after it is raised.
+    approval_ttl_minutes: int = Field(default=15, ge=1, le=60)
+
     # Policy decision point (ADR-001). OPA is stateless and reachable only on the internal
     # `pdp` network. Any failure to obtain a decision within the timeout means deny.
     opa_url: str = "http://opa:8181"

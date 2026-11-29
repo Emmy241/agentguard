@@ -74,6 +74,18 @@ class OpaClient:
             raise ConnectionError(f"OPA health returned {resp.status_code}")
 
     def evaluate(self, policy_input: dict[str, Any]) -> Any:
+        # A decision is read-only, so one retry is safe when a pooled keep-alive connection
+        # turns out to be dead (ReadError / RemoteProtocolError on reuse). Timeouts are never
+        # retried, and a second failure propagates: decide() then denies (fail closed).
+        try:
+            return self._evaluate_once(policy_input)
+        except httpx.TimeoutException:
+            raise
+        except (httpx.ReadError, httpx.RemoteProtocolError, httpx.WriteError):
+            log.info("retrying policy decision on a fresh connection")
+            return self._evaluate_once(policy_input)
+
+    def _evaluate_once(self, policy_input: dict[str, Any]) -> Any:
         with self._http.stream("POST", DECISION_PATH, json={"input": policy_input}) as resp:
             if resp.status_code != 200:
                 raise ConnectionError(f"OPA returned {resp.status_code}")

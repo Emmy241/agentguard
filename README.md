@@ -11,7 +11,9 @@ AgentGuard is a security gateway for tool-using AI agents. Agents never call too
 
 The security claim never depends on the model behaving well. The test lab drives the gateway with an agent that obeys every instruction injected into the content it reads.
 
-> **Status: M4 (policy decisions and the execution gateway).** `POST /gateway/v1/invoke` runs the full pipeline: identity, a tool in the agent's tenant, a strict argument schema, server-side resource resolution, an OPA decision that fails closed, the approval floor, an audit record before execution, the rate limit, then execution with a scoped token and a timeout. Tenant policies have a closed rule language, immutable versions, a dry-run simulator and audited activation. Rego and a Python oracle must agree on a 66-case corpus.
+> **Status: M5 (approvals).** A high-risk call returns `202` with an `approval_id` bound to the agent, tool version, exact arguments (hash), resource and expiry. A different person (never the agent's owner) approves by typing the hash prefix. The agent repeats the identical call once; replays, changed arguments, expired or cancelled approvals and new tool versions are all rejected.
+>
+> **Earlier, M4 (policy decisions and the execution gateway).** `POST /gateway/v1/invoke` runs the full pipeline: identity, a tool in the agent's tenant, a strict argument schema, server-side resource resolution, an OPA decision that fails closed, the approval floor, an audit record before execution, the rate limit, then execution with a scoped token and a timeout. Tenant policies have a closed rule language, immutable versions, a dry-run simulator and audited activation. Rego and a Python oracle must agree on a 66-case corpus.
 >
 > **Earlier, M3 (tool registry).** Tools are registered from a fixed four-adapter catalogue (no shell, URL or code tools). Every schema is validated as untrusted metadata, versions are immutable, and risk floors and base scopes can't be lowered. Mock tool services need a separate token per tool, re-check the tenant, and keep their own execution counter.
 >

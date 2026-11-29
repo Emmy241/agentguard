@@ -1,6 +1,6 @@
 # ADR-003: Approvals bound to exact parameters, consumed once
 
-Status: Accepted (M0); implemented in M5. Date: 2026-11-28.
+Status: Accepted (M0); implemented (M5). Approving also requires typing the first 8 characters of the parameter hash, which proves the approver looked at these exact arguments. Date: 2026-11-28.
 
 ## Context
 High-risk actions need human approval, and that approval must not be reusable for a different action. Changed parameters, expired approvals and replayed approvals must all be rejected.

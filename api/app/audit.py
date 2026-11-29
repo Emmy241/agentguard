@@ -23,6 +23,7 @@ GATEWAY_FIELDS = frozenset(
         "bundle_version",
         "params_sha256",
         "latency_ms",
+        "approval_id",
     }
 )
 

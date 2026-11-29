@@ -285,6 +285,33 @@ export interface SimulationRow {
   changed: boolean;
 }
 
+export type ApprovalState =
+  "pending" | "approved" | "denied" | "consumed" | "cancelled" | "expired";
+
+export interface Approval {
+  id: string;
+  agent_id: string;
+  agent_name: string;
+  agent_owner_user_id: string | null;
+  tool_name: string;
+  tool_version: number;
+  risk_tier: RiskTier;
+  resource_type: string;
+  resource_ref: string;
+  reason_code: string;
+  params_sha256: string;
+  params: Record<string, unknown> | null;
+  status: ApprovalState;
+  requested_at: string;
+  expires_at: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  decision_note: string;
+  consumed_at: string | null;
+  policy_version_id: string | null;
+  correlation_id: string | null;
+}
+
 export interface Readiness {
   status: "ready" | "unavailable";
   checks: Record<string, "ok" | "fail">;

@@ -81,7 +81,7 @@ def _impact(report: svc.ImpactReport) -> Impact:
         agent_id=report.agent.id,
         agent_name=report.agent.name,
         credentials_affected=report.credentials_affected,
-        pending_approvals_cancelled=0,
+        pending_approvals_cancelled=report.approvals_cancelled,
         reversible=report.reversible,
         confirm_with=report.confirm_with,
         applied=report.applied,

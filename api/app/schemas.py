@@ -227,7 +227,7 @@ class Impact(BaseModel):
     agent_id: uuid.UUID
     agent_name: str
     credentials_affected: list[str]  # key IDs
-    pending_approvals_cancelled: int  # approvals arrive in M5; always 0 until then
+    pending_approvals_cancelled: int  # open approvals of this agent that the action cancels
     reversible: bool
     confirm_with: str
     applied: bool
@@ -432,3 +432,42 @@ class InvokeRequest(StrictModel):
     tool: Annotated[str, StringConstraints(max_length=64)]
     arguments: dict[str, Any] = Field(default_factory=dict, max_length=50)
     approval_id: uuid.UUID | None = None
+
+
+# --- approvals (M5) ----------------------------------------------------------------------
+
+Note = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+
+
+class ApprovalOut(BaseModel):
+    id: uuid.UUID
+    agent_id: uuid.UUID
+    agent_name: str
+    agent_owner_user_id: uuid.UUID | None
+    tool_name: str
+    tool_version: int
+    risk_tier: str
+    resource_type: str
+    resource_ref: str
+    reason_code: str
+    params_sha256: str
+    # Exact arguments; returned only to members who may decide approvals.
+    params: dict[str, Any] | None
+    status: str  # pending | approved | denied | consumed | cancelled | expired
+    requested_at: datetime
+    expires_at: datetime
+    decided_by: uuid.UUID | None
+    decided_at: datetime | None
+    decision_note: str
+    consumed_at: datetime | None
+    policy_version_id: uuid.UUID | None
+    correlation_id: str | None
+
+
+class ApproveBody(StrictModel):
+    confirm: Annotated[str, StringConstraints(max_length=64)]
+    note: Note = ""
+
+
+class DenyBody(StrictModel):
+    note: Note = ""

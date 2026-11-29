@@ -246,6 +246,9 @@ jobs:
           docker compose run --rm -T api python -m app.cli seed-demo > /dev/null
           docker compose run --rm -T api python -m app.cli add-member \
             --tenant acme --email e2e@ci.agentguard.local --role admin
+          # A second person to approve the e2e user's agents (separation of duties).
+          docker compose run --rm -T api python -m app.cli add-member \
+            --tenant acme --email member@ci.agentguard.local --role approver
       - name: Gateway is reachable through nginx and refuses anonymous calls
         run: |
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/gateway/v1/whoami)" = 401

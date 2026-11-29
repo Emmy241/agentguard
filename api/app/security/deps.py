@@ -160,3 +160,4 @@ AgentsManager = Annotated[TenantAccess, Depends(require_tenant(Permission.AGENTS
 ToolsManager = Annotated[TenantAccess, Depends(require_tenant(Permission.TOOLS_MANAGE))]
 PolicyEditor = Annotated[TenantAccess, Depends(require_tenant(Permission.POLICIES_EDIT))]
 PolicyActivator = Annotated[TenantAccess, Depends(require_tenant(Permission.POLICIES_ACTIVATE))]
+ApprovalDecider = Annotated[TenantAccess, Depends(require_tenant(Permission.APPROVALS_DECIDE))]

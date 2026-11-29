@@ -32,7 +32,12 @@ from sqlalchemy.orm import Session as DbSession
 from app import audit
 from app.adapters.catalog import CATALOG
 from app.adapters.client import ToolCallError, ToolClient
-from app.domain.arguments import ArgumentError, params_sha256, validate_arguments
+from app.domain.arguments import (
+    ArgumentError,
+    canonical_json,
+    params_sha256,
+    validate_arguments,
+)
 from app.models import (
     ActorType,
     Agent,
@@ -45,6 +50,7 @@ from app.models import (
     ToolVersion,
 )
 from app.pdp.client import Decision, PolicyDecisionPoint, decide
+from app.services import approvals
 
 log = logging.getLogger("agentguard.gateway")
 
@@ -187,6 +193,7 @@ class CallContext:
     policy: PolicyVersion | None = None
     decision: Decision | None = None
     resource: dict[str, Any] = field(default_factory=dict)
+    approval_id: uuid.UUID | None = None
 
 
 def _audit(
@@ -234,6 +241,7 @@ def _audit(
             "bundle_version": ctx.decision.bundle_version if ctx.decision else None,
             "params_sha256": ctx.params_sha256,
             "latency_ms": latency_ms,
+            "approval_id": ctx.approval_id,
         },
     )
 
@@ -253,9 +261,14 @@ def _body(ctx: CallContext, decision: str, reason: str, **extra: Any) -> dict[st
     return {"decision": decision, "reason": reason, "correlation_id": ctx.correlation_id, **extra}
 
 
+def rate_window() -> datetime:
+    """Start of the current fixed one-minute window."""
+    return datetime.now(UTC).replace(second=0, microsecond=0)
+
+
 def _consume_rate(db: DbSession, ctx: CallContext) -> int:
     assert ctx.tool is not None  # noqa: S101 - set before execution
-    window = datetime.now(UTC).replace(second=0, microsecond=0)
+    window = rate_window()
     count = db.execute(
         text(
             "INSERT INTO rate_counters (agent_id, tool_id, window_start, count) "
@@ -281,6 +294,7 @@ def invoke(
     tool_name: str,
     arguments: dict[str, Any],
     approval_id: uuid.UUID | None,
+    approval_ttl_minutes: int = 15,
 ) -> GatewayResponse:
     ctx = CallContext(
         agent=agent,
@@ -323,29 +337,82 @@ def invoke(
     if decision.effect == "deny":
         return deny(decision.reason_code)
 
-    if decision.effect == "require_approval" or approval_id is not None:
-        if approval_id is not None:
-            # Approval requests and their binding arrive in M5; none can be valid yet.
-            return deny("approval_invalid")
-        if not _commit_audit(
-            db,
-            ctx,
-            action="gateway.decision",
-            decision="require_approval",
-            reason=decision.reason_code,
-            outcome=AuditOutcome.DENIED,
-            latency_ms=decision.latency_ms,
-        ):
-            return GatewayResponse(503, _body(ctx, "error", "audit_unavailable"))
-        return GatewayResponse(202, _body(ctx, "approval_required", decision.reason_code))
+    resource_ref = f"{prepared.resource['type']}:{prepared.resource['id']}"
+    reason = decision.reason_code
 
-    # Allowed: the decision is on record before anything runs.
+    if decision.effect == "require_approval":
+        if approval_id is None:
+            # Raise a request bound to this exact call. It is committed together with the
+            # audited decision, so there is never an unaudited request.
+            try:
+                approval = approvals.create(
+                    db,
+                    agent=agent,
+                    key_id=key_id,
+                    tool_id=prepared.tool.id,
+                    tool_name=prepared.tool.name,
+                    tool_version_id=prepared.version.id,
+                    tool_version=prepared.version.version,
+                    risk_tier=prepared.version.risk_tier.value,
+                    params_canonical=canonical_json(prepared.arguments),
+                    params_sha256=ctx.params_sha256 or "",
+                    resource_type=prepared.resource["type"],
+                    resource_ref=resource_ref,
+                    policy_version_id=ctx.policy.id if ctx.policy else None,
+                    reason_code=reason,
+                    correlation_id=correlation_id,
+                    ttl_minutes=approval_ttl_minutes,
+                )
+            except Exception:
+                db.rollback()
+                log.error("approval request could not be stored", exc_info=True)
+                return GatewayResponse(503, _body(ctx, "error", "audit_unavailable"))
+            ctx.approval_id = approval.id
+            if not _commit_audit(
+                db,
+                ctx,
+                action="gateway.decision",
+                decision="require_approval",
+                reason=reason,
+                outcome=AuditOutcome.DENIED,
+                latency_ms=decision.latency_ms,
+            ):
+                return GatewayResponse(503, _body(ctx, "error", "audit_unavailable"))
+            return GatewayResponse(
+                202,
+                _body(
+                    ctx,
+                    "approval_required",
+                    reason,
+                    approval_id=str(approval.id),
+                    expires_at=approval.expires_at.isoformat(),
+                    params_sha256=approval.params_sha256,
+                ),
+            )
+        consumed = approvals.consume(
+            db,
+            approval_id=approval_id,
+            agent=agent,
+            tool_version_id=prepared.version.id,
+            params_sha256=ctx.params_sha256 or "",
+            resource_ref=resource_ref,
+        )
+        if consumed is None:
+            db.rollback()
+            return deny("approval_invalid")
+        # Used up in the same transaction as the decision record committed below: if that
+        # record cannot be written, the approval is not consumed and nothing runs.
+        ctx.approval_id = consumed
+        reason = "approved"
+
+    # Allowed: the decision is on record before anything runs. (An approval_id sent with a
+    # call that no longer needs approval is ignored and stays unused.)
     if not _commit_audit(
         db,
         ctx,
         action="gateway.decision",
         decision="allow",
-        reason=decision.reason_code,
+        reason=reason,
         outcome=AuditOutcome.SUCCESS,
         latency_ms=decision.latency_ms,
     ):
@@ -403,7 +470,7 @@ def invoke(
         _body(
             ctx,
             "allow",
-            decision.reason_code,
+            reason,
             tool=prepared.tool.name,
             tool_version=prepared.version.version,
             result=result.body,
