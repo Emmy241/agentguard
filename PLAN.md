@@ -193,7 +193,7 @@ Every list implements the loading, empty, no-results, error, forbidden and stale
 
 ```
 agentguard/
-├─ CLAUDE.md  SPEC.md  CLAUDE_CODE_PROMPT.md  PLAN.md  README.md  .gitignore .gitleaksignore .gitattributes
+├─ SPEC.md  PLAN.md  README.md  .gitignore .gitleaksignore .gitattributes
 ├─ docs/  (shared docs copied in) + threat-model.md, architecture.md, adr/, operator-guide.md,
 │         limitations.md, case-study.md, acceptance.md, screenshots/
 ├─ docker-compose.yml   .env.example   scripts/demo.sh   examples/agent_client.py
