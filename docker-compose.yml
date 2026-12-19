@@ -58,7 +58,7 @@ services:
   opa:
     # Stateless policy decision point (ADR-001). Policy files are mounted read-only and OPA's
     # own API is locked down by policy/system_authz.rego: decisions and health only.
-    image: openpolicyagent/opa:1.23.0-static@sha256:5eda3af02ff7b2c5f12bbf893a5bdebfde3adb8d6338e7fcf1f37d90b819e88d
+    image: openpolicyagent/opa:1.23.2-static@sha256:b80fa434c2b3bc6ebe218cb5d49dc4569eaf9fa2c17f49240345c87e63983de3
     command:
       - run
       - --server
