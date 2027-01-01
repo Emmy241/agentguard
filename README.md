@@ -11,17 +11,15 @@ AgentGuard is a security gateway for tool-using AI agents. Agents never call too
 
 The security claim never depends on the model behaving well. The test lab drives the gateway with an agent that obeys every instruction injected into the content it reads.
 
-> **Status: M7, release.** Every acceptance criterion is ticked, with evidence, in [docs/acceptance.md](docs/acceptance.md). `./scripts/demo.sh` runs the demo from a clean clone. Test Lab results and policy violations can be exported as `finding-exchange v1` for ControlRoom, validated against the [vendored contract schema](contracts/finding-exchange/v1/schema.json). For operating the stack, see the [operator guide](docs/operator-guide.md). For one attack followed end to end, see the [case study](docs/case-study.md).
->
-> **Earlier, M6 (adversarial lab, Activity and Overview).** The Test Lab drives the real gateway over HTTP with an *assume-compromised* agent that obeys every instruction injected into the documents it reads. It runs 15 scenarios: prompt injection, unknown tools, cross-tenant access, policy bypass, revoked, suspended and expired keys, approval replay and tampering, and rate and timeout limits. Each scenario is judged by the gateway's decisions and, separately, by the tool services' own execution counter. Lab agents are revoked when the run ends. Hypothesis property suites (500 examples each in CI) check that generated hostile arguments never get past the server-side policy. Activity is a filterable view of the audit trail, and every Overview number is a count over stored records that links to exactly those records.
->
-> **Earlier, M5 (approvals).** A high-risk call returns `202` with an `approval_id` bound to the agent, tool version, exact arguments (hash), resource and expiry. A different person (never the agent's owner) approves by typing the hash prefix. The agent repeats the identical call once; replays, changed arguments, expired or cancelled approvals and new tool versions are all rejected.
->
-> **Earlier, M4 (policy decisions and the execution gateway).** `POST /gateway/v1/invoke` runs the full pipeline: identity, a tool in the agent's tenant, a strict argument schema, server-side resource resolution, an OPA decision that fails closed, the approval floor, an audit record before execution, the rate limit, then execution with a scoped token and a timeout. Tenant policies have a closed rule language, immutable versions, a dry-run simulator and audited activation. Rego and a Python oracle must agree on a 66-case corpus.
->
-> **Earlier, M3 (tool registry).** Tools are registered from a fixed four-adapter catalogue (no shell, URL or code tools). Every schema is validated as untrusted metadata, versions are immutable, and risk floors and base scopes can't be lowered. Mock tool services need a separate token per tool, re-check the tenant, and keep their own execution counter.
->
-> **Earlier, M2 (agent identity).** Agents are registered per tenant and get hashed, show-once credentials with rotation and expiry. Suspend and revoke use a dry run plus typed confirmation, and the gateway resolves every call to an agent identity with no caching. This builds on M0–M1: tenants, roles, the audit trail, the locked-down policy engine and the least-privilege database role. Tools, policies and approvals arrive in M3–M7 ([PLAN.md](PLAN.md)). All data is synthetic.
+## What it proves
+
+The test lab has 15 attack scenarios, including prompt injection, cross-tenant access, policy bypass, revoked and expired keys, and approval replay and tampering. Fourteen run live through the real gateway. The last, an expired approval, is covered by a test with a controlled clock. Each live scenario is judged twice: by the gateway's decisions, and by the tool services' own execution counter.
+
+* **Approvals can't be reused or altered.** Each is bound to the agent, tool version, exact arguments, resource and expiry, and someone other than the agent's owner has to approve it.
+* **It fails closed.** If the policy engine is down, every call is denied.
+* **Two policy implementations must agree.** The Rego policy and a Python oracle are compared on a 66-case corpus.
+
+Start with the [case study](docs/case-study.md), which follows one attack end to end. The evidence for each acceptance criterion is in [docs/acceptance.md](docs/acceptance.md), and what it doesn't do is in [docs/limitations.md](docs/limitations.md). All data is synthetic.
 
 ## Architecture
 
@@ -78,7 +76,7 @@ export AGENTGUARD_URL=http://127.0.0.1:8080 AGENTGUARD_KEY=agk_...   # shown onc
 python examples/agent_client.py invoke customer.lookup '{"customer_id": "c-1001"}'
 ```
 
-After changing `policy/*.rego`, run `docker compose restart opa`. If OPA is stopped, readiness reports `policy_engine: fail` and returns 503. From M4 onward every gateway call is denied while it's down (fail closed).
+After changing `policy/*.rego`, run `docker compose restart opa`. If OPA is stopped, readiness reports `policy_engine: fail` and returns 503. Every gateway call is denied while it's down (fail closed).
 
 ## Development
 
@@ -101,6 +99,8 @@ CI (`.github/workflows/ci.yml`) runs all of the above. It also runs Gitleaks, Se
 
 ## Documentation
 
+* [CHANGELOG.md](CHANGELOG.md): what each milestone added
+* [Operator guide](docs/operator-guide.md)
 * [PLAN.md](PLAN.md): architecture, milestones and the acceptance-criteria map
 * [docs/threat-model.md](docs/threat-model.md), [docs/architecture.md](docs/architecture.md), [docs/limitations.md](docs/limitations.md), [docs/wireframes.md](docs/wireframes.md)
 * ADRs:
