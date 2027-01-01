@@ -260,6 +260,8 @@ test("high-risk call waits for a second person, runs once, then cannot be replay
     .click();
   await expect(page.getByText(/another approver must decide/)).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
+  // Wait for the session to end: reloading too early would still be signed in as the owner.
+  await expect(page.getByText("You have signed out.")).toBeVisible();
 
   // A different approver approves the exact call by typing the hash prefix.
   await signIn(MEMBER_EMAIL);
