@@ -34,5 +34,5 @@ At M6:
 * **No self-service password reset.** Operators re-create accounts through the CLI.
 * **Local deployment only.** There is no TLS, and it's meant for a single host. It isn't designed or tested for internet exposure or high availability.
 * **Synthetic data only.** There's no connection to real LLMs, tools or third-party services (ADR-005).
-* **OPA 1.23.0** was adopted two days after release because it fixes a HIGH-severity CVE (CVE-2026-78661, `golang.org/x/net/html`) present in 1.22.4. It's pinned by digest and covered by the policy tests and the CI lockdown checks.
+* **OPA is pinned by digest at 1.23.3**, in both `docker-compose.yml` and the CI workflow. 1.23.0 bundles Go libraries with HIGH-severity CVEs. Both pins must be updated together, because Dependabot only changes the compose file. The policy tests and the CI lockdown checks cover it.
 * **Not a certification.** AgentGuard demonstrates controls. It makes no compliance, adoption or effectiveness claims beyond what its tests show.
